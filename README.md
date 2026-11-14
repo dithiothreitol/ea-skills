@@ -2,7 +2,7 @@
 
 # ea-skills
 
-**The full enterprise-architecture lifecycle — define, document, govern, maintain — as agent skills over a deterministic core.**
+**The full enterprise-architecture lifecycle — define, document, govern, maintain — as AI agent skills over a deterministic core. A Claude Code plugin with a read-only MCP server.**
 
 Unstructured input in. Validated ArchiMate 3.2, generated views, ISO 42010 documentation
 and living governance out. All of it in git.

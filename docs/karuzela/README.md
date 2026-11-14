@@ -52,6 +52,8 @@ krój zastępczy i slajdy wychodzą inne niż drugi raz.
 | [`BRAND.md`](BRAND.md) | tokeny wizualne przepisane z systemu ArchXS |
 | [`FAKTY.md`](FAKTY.md) | każda liczba i każdy kod reguły ze slajdów, z miejscem potwierdzenia |
 | `fonts/` | Fraunces, Inter, IBM Plex Mono (woff2, OFL 1.1) |
+| [`social-preview.html`](social-preview.html) | grafika social preview repozytorium (1280 × 640, po angielsku), źródła liczb w komentarzu |
+| [`render-social.mjs`](render-social.mjs) | `node render-social.mjs` → `out/social-preview.png` (do GitHuba, < 1 MB) i `@2x` |
 
 Slajd 02 osadza `eval/example/docs/views/layered-overview.svg`, czyli realne wyjście
 komendy `render`, a nie makietę. Jeśli model przykładowy się zmieni, slajd zmieni się
