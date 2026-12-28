@@ -136,6 +136,66 @@
               ],
               "description": "Gartner TIME portfolio quadrant; read by 'docs' and 'kpi'."
             },
+            "lifecycle": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Application/component lifecycle stage (recommended: plan, phase-in, active, phase-out, end-of-life; left open so existing repositories with custom labels stay valid)."
+            },
+            "functionalFit": {
+              "enum": [
+                "poor",
+                "adequate",
+                "good",
+                "excellent"
+              ],
+              "description": "Functional fit rating (poor, adequate, good, excellent)."
+            },
+            "technicalFit": {
+              "enum": [
+                "poor",
+                "adequate",
+                "good",
+                "excellent"
+              ],
+              "description": "Technical fit rating (poor, adequate, good, excellent)."
+            },
+            "sixRDisposition": {
+              "enum": [
+                "Rehost",
+                "Replatform",
+                "Refactor",
+                "Repurchase",
+                "Retire",
+                "Retain"
+              ],
+              "description": "Cloud migration 6R disposition (Rehost, Replatform, Refactor, Repurchase, Retire, Retain)."
+            },
+            "integrationPattern": {
+              "enum": [
+                "sync-api",
+                "async-event",
+                "batch-file",
+                "shared-db"
+              ],
+              "description": "Integration pattern on relationships (sync-api, async-event, batch-file, shared-db)."
+            },
+            "annualRunCost": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional annual run cost for deterministic TCO rollups in 'kpi' and 'docs'."
+            },
+            "licenseModel": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional license model (e.g. open-source, per-seat, enterprise-sla, consumption)."
+            },
+            "contractRenewalDate": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Optional contract renewal date (YYYY-MM-DD); surfaced in TCO rollups within 90 days."
+            },
             "junctionType": {
               "enum": [
                 "and",
@@ -273,6 +333,50 @@
                 "legitimate-interests"
               ],
               "description": "The Art. 6(1) lawful basis. Read by 'gdpr-register'; GDR002 asks for it on special-category data."
+            },
+            "systemOfRecord": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Element id or name of the authoritative System of Record for a DataObject. Read by 'crud-matrix' and the 'split-brain-master-data' debt query."
+            },
+            "dataSteward": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Named person or team stewarding this DataObject. Checked by RDY015 once a repository records data stewardship, and by GOV006 when org/teams.yaml exists."
+            },
+            "businessOwner": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional named business owner. Validated against org/teams.yaml (GOV006) when present."
+            },
+            "technicalOwner": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional named technical owner. Validated against org/teams.yaml (GOV006) when present."
+            },
+            "targetValue": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional OKR target metric value on a Goal or Outcome; read by 'kpi' and 'portal'."
+            },
+            "currentValue": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional OKR current/baseline metric value on a Goal or Outcome; read by 'kpi' and 'portal'."
+            },
+            "targetDate": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Optional OKR target completion date (YYYY-MM-DD) on a Goal or Outcome; read by 'kpi'."
+            },
+            "kpiUnit": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional unit for targetValue/currentValue (e.g. %, ms, EUR, count)."
             },
             "gdprPurpose": {
               "type": "string",
@@ -394,6 +498,21 @@
             "$ref": "#/$defs/slug"
           },
           "description": "Ids of SIB entries (standards/) this element follows. Lifecycle is checked: deprecated warns, retired blocks unless a dispensation covers it."
+        },
+        "plateauOverrides": {
+          "type": "object",
+          "description": "On a Plateau: per-element property overrides showing how an element's properties (hosting, lifecycle, timeDisposition) evolve in this plateau.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          }
         }
       }
     },
@@ -451,6 +570,66 @@
                 "Eliminate"
               ],
               "description": "Gartner TIME portfolio quadrant; read by 'docs' and 'kpi'."
+            },
+            "lifecycle": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Application/component lifecycle stage (recommended: plan, phase-in, active, phase-out, end-of-life; left open so existing repositories with custom labels stay valid)."
+            },
+            "functionalFit": {
+              "enum": [
+                "poor",
+                "adequate",
+                "good",
+                "excellent"
+              ],
+              "description": "Functional fit rating (poor, adequate, good, excellent)."
+            },
+            "technicalFit": {
+              "enum": [
+                "poor",
+                "adequate",
+                "good",
+                "excellent"
+              ],
+              "description": "Technical fit rating (poor, adequate, good, excellent)."
+            },
+            "sixRDisposition": {
+              "enum": [
+                "Rehost",
+                "Replatform",
+                "Refactor",
+                "Repurchase",
+                "Retire",
+                "Retain"
+              ],
+              "description": "Cloud migration 6R disposition (Rehost, Replatform, Refactor, Repurchase, Retire, Retain)."
+            },
+            "integrationPattern": {
+              "enum": [
+                "sync-api",
+                "async-event",
+                "batch-file",
+                "shared-db"
+              ],
+              "description": "Integration pattern on relationships (sync-api, async-event, batch-file, shared-db)."
+            },
+            "annualRunCost": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional annual run cost for deterministic TCO rollups in 'kpi' and 'docs'."
+            },
+            "licenseModel": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional license model (e.g. open-source, per-seat, enterprise-sla, consumption)."
+            },
+            "contractRenewalDate": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Optional contract renewal date (YYYY-MM-DD); surfaced in TCO rollups within 90 days."
             },
             "junctionType": {
               "enum": [
@@ -590,6 +769,50 @@
               ],
               "description": "The Art. 6(1) lawful basis. Read by 'gdpr-register'; GDR002 asks for it on special-category data."
             },
+            "systemOfRecord": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Element id or name of the authoritative System of Record for a DataObject. Read by 'crud-matrix' and the 'split-brain-master-data' debt query."
+            },
+            "dataSteward": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Named person or team stewarding this DataObject. Checked by RDY015 once a repository records data stewardship, and by GOV006 when org/teams.yaml exists."
+            },
+            "businessOwner": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional named business owner. Validated against org/teams.yaml (GOV006) when present."
+            },
+            "technicalOwner": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional named technical owner. Validated against org/teams.yaml (GOV006) when present."
+            },
+            "targetValue": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional OKR target metric value on a Goal or Outcome; read by 'kpi' and 'portal'."
+            },
+            "currentValue": {
+              "type": [
+                "number",
+                "string"
+              ],
+              "description": "Optional OKR current/baseline metric value on a Goal or Outcome; read by 'kpi' and 'portal'."
+            },
+            "targetDate": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "description": "Optional OKR target completion date (YYYY-MM-DD) on a Goal or Outcome; read by 'kpi'."
+            },
+            "kpiUnit": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional unit for targetValue/currentValue (e.g. %, ms, EUR, count)."
+            },
             "gdprPurpose": {
               "type": "string",
               "minLength": 1,
@@ -650,6 +873,25 @@
         },
         "target": {
           "$ref": "#/$defs/slug"
+        },
+        "accessType": {
+          "enum": [
+            "Access",
+            "Read",
+            "Write",
+            "ReadWrite"
+          ],
+          "description": "On Access relationships: ArchiMate 3.2 accessType (Access, Read, Write, ReadWrite). Read by 'crud-matrix', 'impact' and 'debt'."
+        },
+        "modifier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "On Influence relationships: ArchiMate 3.2 influence strength modifier (e.g. +, ++, -, --, or numeric 0..10)."
+        },
+        "isDirected": {
+          "type": "boolean",
+          "description": "On Association relationships: ArchiMate 3.2 isDirected flag (default false). Undirected associations are deduplicated symmetrically (REL003)."
         }
       }
     },

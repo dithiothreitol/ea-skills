@@ -72,7 +72,19 @@ def _governance_view(model: dsl.Model) -> tuple[list, list]:
     try:
         today = _date.fromisoformat(as_of)
     except ValueError:
-        today = _date.min  # an unreviewed model: nothing has expired yet
+        gov_dates: list[_date] = []
+        for raw in (
+            *(d.date for d in governance.decisions.values()),
+            *(d.granted for d in governance.dispensations.values()),
+            *(a.date for a in governance.assessments.values()),
+        ):
+            if not raw:
+                continue
+            try:
+                gov_dates.append(_date.fromisoformat(raw))
+            except ValueError:
+                continue
+        today = max(gov_dates) if gov_dates else _date.min
     decisions = [
         d
         for d in sorted(governance.decisions.values(), key=lambda d: d.id)
@@ -82,8 +94,17 @@ def _governance_view(model: dsl.Model) -> tuple[list, list]:
 
 
 def _as_of(model: dsl.Model) -> str:
-    dates = [e.last_reviewed for e in model.elements.values() if e.last_reviewed]
-    return max(dates) if dates else "unreviewed"
+    valid: list[str] = []
+    for concept in (*model.elements.values(), *model.relationships.values()):
+        raw = concept.last_reviewed
+        if not raw:
+            continue
+        try:
+            _date.fromisoformat(raw)
+        except ValueError:
+            continue
+        valid.append(raw)
+    return max(valid) if valid else "unreviewed"
 
 
 def _table(headers: list[str], rows: list[list[str]]) -> list[str]:
@@ -101,10 +122,12 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
     if model.documentation:
         out.append(model.documentation.strip())
         out.append("")
+    as_of_raw = _as_of(model)
+    as_of_display = t("common.unreviewed") if as_of_raw == "unreviewed" else as_of_raw
     out.append(
         t(
             "doc.as_of",
-            as_of=_as_of(model),
+            as_of=as_of_display,
             elements=len(model.elements),
             relationships=len(model.relationships),
             views=len(model.views),
@@ -152,8 +175,8 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
             rows.append(
                 [
                     _md_escape(concern.statement),
-                    ", ".join(held_by.get(concern.id, [])) or t("doc.nobody"),
-                    ", ".join(framed_in.get(concern.id, [])) or t("doc.no_view"),
+                    ", ".join(_md_escape(n) for n in held_by.get(concern.id, [])) or t("doc.nobody"),
+                    ", ".join(_md_escape(n) for n in framed_in.get(concern.id, [])) or t("doc.no_view"),
                 ]
             )
         out += _table([t("doc.col.concern"), t("doc.col.held_by"), t("doc.col.framed_in")], rows)
@@ -208,11 +231,11 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
             rows.append(
                 [
                     _md_escape(app.name),
-                    p.get("timeDisposition", "—"),
-                    p.get("lifecycle", "—"),
-                    p.get("functionalFit", "—"),
-                    p.get("technicalFit", "—"),
-                    p.get("hosting", "—"),
+                    _md_escape(str(p.get("timeDisposition", "—"))),
+                    _md_escape(str(p.get("lifecycle", "—"))),
+                    _md_escape(str(p.get("functionalFit", "—"))),
+                    _md_escape(str(p.get("technicalFit", "—"))),
+                    _md_escape(str(p.get("hosting", "—"))),
                     _md_escape(app.owner) or "—",
                 ]
             )
@@ -252,6 +275,29 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
                     expected=", ".join(TIME_ORDER),
                 )
             )
+        from . import solution
+
+        as_of_iso = _as_of(model)
+        try:
+            tco_day = _date.fromisoformat(as_of_iso)
+        except ValueError:
+            tco_day = _date.min
+        tco = solution.tco_summary(model, today=tco_day)
+        if tco is not None:
+            out.append("")
+            cur = tco["currency"]
+            by_q = ", ".join(f"{q}: {amt:,.2f} {cur}" for q, amt in tco["byTimeQuadrant"].items())
+            out.append(
+                f"**Annual run cost (TCO):** {tco['totalAnnualRunCost']:,.2f} {cur}/yr "
+                f"across {tco['pricedElements']} priced element(s)"
+                + (f" ({by_q})" if by_q else "")
+                + (
+                    f"; overlap spend: {tco['overlappingApplicationsCost']:,.2f} {cur}/yr"
+                    if tco["overlappingApplicationsCost"]
+                    else ""
+                )
+                + "."
+            )
 
     # ------------------------------------------------------------------ capability
     out += ["", t("doc.h5"), ""]
@@ -272,7 +318,7 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
             realizers.setdefault(target.id, []).append(source.name)
         rows = []
         for capability in capabilities:
-            support = ", ".join(sorted(realizers.get(capability.id, [])))
+            support = ", ".join(_md_escape(n) for n in sorted(realizers.get(capability.id, [])))
             rows.append(
                 [
                     _md_escape(capability.name),
@@ -357,8 +403,8 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
                 [
                     f"`{decision.id}`",
                     _md_escape(decision.title),
-                    decision.status or "—",
-                    decision.date or "—",
+                    _md_escape(decision.status) or "—",
+                    _md_escape(decision.date) or "—",
                     # Never truncated: a clipped rationale is how "because of the audit
                     # finding in" ends up being the recorded reason for a decision.
                     _md_escape(decision.rationale) or "—",
@@ -427,11 +473,12 @@ def build_markdown(model: dsl.Model, lang: str = i18n.DEFAULT) -> str:
                     membership.setdefault(relationship.source, []).append(target.name)
         rows = []
         for plateau in sorted(plateaus, key=lambda p: (p.properties.get("plateauDate", "9999"), p.id)):
+            raw_date = plateau.properties.get("plateauDate")
             rows.append(
                 [
-                    plateau.properties.get("plateauDate", t("doc.undated")),
+                    _md_escape(str(raw_date)) if raw_date is not None else t("doc.undated"),
                     _md_escape(plateau.name),
-                    ", ".join(sorted(membership.get(plateau.id, []))) or "—",
+                    ", ".join(_md_escape(n) for n in sorted(membership.get(plateau.id, []))) or "—",
                     _md_escape(plateau.documentation),
                 ]
             )

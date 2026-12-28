@@ -4,9 +4,15 @@ description: Ingest new or changed source material and propose model updates as 
 argument-hint: "[source-file]"
 allowed-tools:
   - Bash(easkills delta *)
+  - Bash(easkills intake-csv *)
   - Bash(easkills intake-doc *)
+  - Bash(easkills intake-redact *)
+  - Bash(easkills validate *)
   - Bash(python -m easkills delta *)
+  - Bash(python -m easkills intake-csv *)
   - Bash(python -m easkills intake-doc *)
+  - Bash(python -m easkills intake-redact *)
+  - Bash(python -m easkills validate *)
 ---
 
 # Delta ingestion
@@ -35,7 +41,9 @@ code beside the output.
    facts with verbatim quotes, entity resolution against the *existing*
    `facts/entities.yaml` (this is where "the new WMS" gets recognised as `wms`
    rather than becoming a twin), `validate-facts`, coverage. A PDF, Word, PowerPoint or
-   Excel file is converted with `easkills intake-doc` first, never by hand.
+   Excel file is converted with `easkills intake-doc`, a CSV export with
+   `easkills intake-csv`, and a sensitive text source with `easkills intake-redact`
+   first, never by hand.
 
    **Check the open questions against the new material.** An answer often arrives
    unannounced, in the next interview or export. When a new fact answers an open entry in
@@ -54,16 +62,18 @@ facts no model concept cites (unused evidence). They are candidates, not defects
 your judgement decides which are in scope.
 
 3. **Propose the delta in staging.** For each accepted candidate: new elements and
-   relationships in `model/staging/`, citing facts (`provenance: [{fact: ...}]`).
-   For changed reality, re-propose the existing id with updated content -- the
-   overlay treats it as an update. For things the sources say are *gone*
+   relationships go in new files under `model/staging/`, citing facts
+   (`provenance: [{fact: ...}]`). For **changed reality** on an already-approved concept,
+   copy its approved file to the same relative path under `model/staging/` and edit it
+   there so promotion replaces the file cleanly (re-using an approved id in a different
+   filename fails the promotion gate with `ID001`). For things the sources say are *gone*
    (decommissioned, replaced): propose the retirement explicitly -- set
    `properties.lifecycle: end-of-life` (or remove the element in the staged copy of
    its file) and say so in the report; silent disappearance is how models and
    reality drift apart.
 
-4. **Validate and hand over.** `validate --zone staging`, three-repair cap, then
-   report. Promotion stays human (`ea-approve`).
+4. **Validate and hand over.** Run `easkills validate --root <repo> --zone staging`,
+   three-repair cap, then report. Promotion stays human (`ea-approve`).
 
 ## Contradictions are findings, not merge conflicts
 

@@ -36,7 +36,11 @@ runs:
     - name: Put easkills on PATH
       shell: bash
       run: |
-        echo "EASKILLS_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+        py=$(command -v python)
+        if command -v cygpath >/dev/null 2>&1; then
+          py=$(cygpath -w "$py" 2>/dev/null || printf '%s' "$py")
+        fi
+        echo "EASKILLS_PYTHON=$py" >> "$GITHUB_ENV"
         echo "$GITHUB_ACTION_PATH/bin" >> "$GITHUB_PATH"
 
     - name: Run the command
@@ -45,8 +49,12 @@ runs:
       env:
         # Passed through the environment, never interpolated into the script: an input is
         # data, and a pull request title that reached it must not become shell code.
+        # Parsed with shlex inside Python so quotes survive and shell globs never expand.
         EASKILLS_ARGS: ${{ inputs.command }}
       run: |
-        # Word splitting is intended: the input is a command line.
-        # shellcheck disable=SC2086
-        sh "$GITHUB_ACTION_PATH/bin/easkills" $EASKILLS_ARGS
+        python -P -c '
+        import os, shlex, sys
+        sys.path.insert(0, os.environ["GITHUB_ACTION_PATH"])
+        from easkills.cli import main
+        sys.exit(main(shlex.split(os.environ["EASKILLS_ARGS"])))
+        '

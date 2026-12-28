@@ -53,9 +53,9 @@ PLANTUML_PROCEDURES = frozenset(
     """.split()
 )
 
-# Where the type name does not follow "<Layer>_<type minus its layer word>". A junction's
-# and/or kind is not modelled here, so it is drawn as the stdlib's Or junction; Grouping
-# is the container form, which needs no body to render.
+# Where the type name does not follow "<Layer>_<type minus its layer word>". Junction
+# chooses Junction_And or Junction_Or from properties.junctionType (defaulting to Or for
+# backward compatibility when unset); Grouping is the container form.
 PLANTUML_EXCEPTIONS = {"Grouping": "Other_Grouping", "Junction": "Junction_Or", "Location": "Other_Location"}
 
 MERMAID_RESERVED = {"end", "graph", "subgraph", "flowchart", "style", "class", "classdef", "click", "linkstyle", "direction"}
@@ -65,7 +65,9 @@ class ExportError(RuntimeError):
     pass
 
 
-def plantuml_procedure(element_type: str) -> str:
+def plantuml_procedure(element_type: str, junction_type: str = "") -> str:
+    if element_type == "Junction":
+        return "Junction_And" if junction_type.strip().lower() == "and" else "Junction_Or"
     if element_type in PLANTUML_EXCEPTIONS:
         return PLANTUML_EXCEPTIONS[element_type]
     layer = oracle.layer_of(element_type) or "Other"
@@ -90,11 +92,26 @@ def _aliases(ids: list[str]) -> dict[str, str]:
 
 
 def _quote_plantuml(text: str) -> str:
-    return text.replace('"', "'").replace("\n", " ")
+    return text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace('"', "'")
 
 
 def _quote_mermaid(text: str) -> str:
-    return text.replace('"', "#quot;").replace("\n", " ")
+    return (
+        text.replace("\r\n", " ")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "#quot;")
+    )
+
+
+def _quote_yaml_scalar(text: str) -> str:
+    clean = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    if not clean or any(ch in clean for ch in ':#"\'[]{}*&!|>%@`'):
+        escaped = clean.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return clean
 
 
 def _shown(model: dsl.Model, view: dsl.View) -> tuple[list[str], list[dsl.Relationship]]:
@@ -122,7 +139,8 @@ def plantuml(model: dsl.Model, view: dsl.View) -> str:
     ]
     for element_id in sorted(shown):
         element = model.elements[element_id]
-        lines.append(f'{plantuml_procedure(element.type)}({alias[element_id]}, "{_quote_plantuml(element.name)}")')
+        proc = plantuml_procedure(element.type, element.properties.get("junctionType", ""))
+        lines.append(f'{proc}({alias[element_id]}, "{_quote_plantuml(element.name)}")')
     if relationships:
         lines.append("")
     for relationship in relationships:
@@ -137,7 +155,7 @@ def plantuml(model: dsl.Model, view: dsl.View) -> str:
 def mermaid(model: dsl.Model, view: dsl.View) -> str:
     shown, relationships = _shown(model, view)
     alias = _aliases(shown)
-    lines = ["---", f"title: {_quote_mermaid(view.name)}", "---", "flowchart TB"]
+    lines = ["---", f"title: {_quote_yaml_scalar(view.name)}", "---", "flowchart TB"]
     layers: dict[str, list[str]] = {}
     for element_id in sorted(shown):
         element = model.elements[element_id]

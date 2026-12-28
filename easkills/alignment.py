@@ -642,7 +642,12 @@ def _align_pack(
             )
         )
 
-    anchored = {element_id for mapping in pack.mappings for element_id in mapping.elements}
+    anchored = {
+        element_id
+        for node in alignment.nodes
+        if node.status in (STATUS_COVERED, STATUS_PARTIAL)
+        for element_id in node.elements
+    }
     kinds = {node.kind for node in pack.nodes.values()}
     anchorable = {t for kind in kinds for t in KIND_LOCAL_TYPES.get(kind, ())}
     alignment.unanchored = sorted(
@@ -650,26 +655,28 @@ def _align_pack(
         for element in model.elements.values()
         if element.type in anchorable and element.id not in anchored
     )
-    findings += _unanchored_high_ratings(root, pack, model)
+    findings += _unanchored_high_ratings(root, pack, alignment, model)
     return alignment, findings
 
 
-def _unanchored_high_ratings(root: Path, pack: reference_mod.ReferencePack, model: dsl.Model) -> list[Finding]:
+def _unanchored_high_ratings(
+    root: Path, pack: reference_mod.ReferencePack, alignment: PackAlignment, model: dsl.Model
+) -> list[Finding]:
     """ALN009: an element rated high that no control of this pack anchors.
 
     Only a pack with `kind: control` nodes asks the question -- a capability reference has
     nothing to say about confidentiality. An element is anchored when a control node is
-    mapped (covered or partial) to it, or to an obligation that binds it: controls are
-    usually answered by a requirement, and the requirement is what binds the system.
+    effectively mapped (covered or partial, not excluded or shadowed) to it, or to an
+    obligation that binds it.
     """
     control_nodes = {node.id for node in pack.nodes.values() if node.kind == "control"}
     if not control_nodes:
         return []
     anchored: set[str] = set()
-    for mapping in pack.mappings:
-        if mapping.ref not in control_nodes or mapping.status not in (STATUS_COVERED, STATUS_PARTIAL):
+    for node in alignment.nodes:
+        if node.id not in control_nodes or node.status not in (STATUS_COVERED, STATUS_PARTIAL):
             continue
-        for element_id in mapping.elements:
+        for element_id in node.elements:
             anchored.add(element_id)
             bearer = model.elements.get(element_id)
             if bearer is not None:

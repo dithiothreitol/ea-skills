@@ -1,17 +1,25 @@
 ---
 name: ea-health
-description: Run and interpret the model-health reports - EA debt register, staleness report, KPIs and their trend over committed snapshots. Use when asked how healthy, current or trustworthy the model is, whether it is getting better or worse, for an EA debt review, portfolio metrics, obsolescence exposure, or a periodic (e.g. quarterly) model health check.
+description: Run and interpret the model-health reports - EA debt register, staleness report, KPIs and their trend over committed snapshots, maturity assessment, roadmap, ISO 42010 conformance and correspondences, and plateau/git diffs. Use when asked how healthy, current or trustworthy the model is, whether it is getting better or worse, for an EA debt review, application rationalization, portfolio metrics, obsolescence exposure, maturity level, or a periodic (e.g. quarterly) model health check.
 argument-hint: "[as-of YYYY-MM-DD]"
 allowed-tools:
+  - Bash(easkills conformance *)
+  - Bash(easkills correspondences *)
   - Bash(easkills debt *)
+  - Bash(easkills diff *)
   - Bash(easkills kpi *)
   - Bash(easkills maturity *)
+  - Bash(easkills propose *)
   - Bash(easkills roadmap *)
   - Bash(easkills staleness *)
   - Bash(easkills trend *)
+  - Bash(python -m easkills conformance *)
+  - Bash(python -m easkills correspondences *)
   - Bash(python -m easkills debt *)
+  - Bash(python -m easkills diff *)
   - Bash(python -m easkills kpi *)
   - Bash(python -m easkills maturity *)
+  - Bash(python -m easkills propose *)
   - Bash(python -m easkills roadmap *)
   - Bash(python -m easkills staleness *)
   - Bash(python -m easkills trend *)
@@ -20,19 +28,30 @@ allowed-tools:
 # Model health: debt, staleness, KPIs
 
 ```bash
-easkills debt      --root <repo>   # EA-smell queries -> debt register
-easkills staleness --root <repo>   # review-age per element
-easkills kpi       --root <repo>   # one-screen metrics
-easkills roadmap   --root <repo>   # plateaus, gaps, and decided-but-unscheduled
-easkills maturity  --root <repo>   # level 1-5 per dimension, and what blocks the next
-easkills kpi --root <repo> --as-of <date> --snapshot   # keep today's KPIs as a dated record
-easkills trend     --root <repo>   # the committed snapshots, and what regressed
+easkills debt            --root <repo>   # EA-smell queries -> debt register
+easkills staleness       --root <repo>   # review-age per element
+easkills kpi             --root <repo>   # one-screen metrics
+easkills roadmap         --root <repo>   # plateaus, gaps, and decided-but-unscheduled
+easkills conformance     --root <repo>   # ISO 42010 Clause 6 checklist
+easkills correspondences --root <repo>   # §6.9 cross-artifact correspondences
+easkills maturity        --root <repo>   # level 1-5 per dimension, and what blocks the next
+easkills diff            --root <repo> --plateau <from> <to>   # what a transition changes
+easkills kpi --root <repo> --as-of <date> --snapshot           # keep today's KPIs as a dated record
+easkills trend           --root <repo>   # the committed snapshots, and what regressed
+easkills propose --root <repo> --from overlap --as-of <date> --dry-run  # or --from time
 # each takes --json for machine-readable output and --as-of for reproducible runs
 ```
 
-All three read the approved zone and are deterministic given a date. None of them
-gates: their job is to make rot visible early, because repository staleness is the
-canonical way EA initiatives die.
+All of these reports read the approved zone and are deterministic given a date. None of
+them gates by default (`conformance --strict` and `trend --strict` are opt-in): their job
+is to make rot visible early, because repository staleness is the canonical way EA
+initiatives die.
+
+If `propose` reports that it could not write its file (a shell that may not write, as in
+a sandbox), run the same command again with `--print`: it writes nothing and prints
+exactly that file, in full -- do not pipe it through `head` or `tail`. Write that
+output, unchanged, to the path the error named, with your file tool. Edited on the way,
+it would be your text, not the generator's.
 
 **One command per call, written out in full.** Each skill pre-approves the `easkills`
 commands its own text prescribes, matched by their literal text -- so run each command
@@ -58,6 +77,17 @@ response:
 * `stale-content` / `dead-standard-reference` -- feed the review queue below.
 * `duplicate-name` -- merge or rename; duplicate names silently corrupt every view
   and conversation downstream.
+* `split-brain-master-data` -- a `DataObject` written (`Write`/`ReadWrite`) by two or
+  more `ApplicationComponent`s with no declared `systemOfRecord`; name the authoritative
+  System of Record or open an ADR/board item via `ea-data`.
+* `unwritten-data-object` -- a `DataObject` with typed `Read` accesses but no writing
+  element; capture the missing producer/ETL or external feed via `ea-data`.
+* `apm-disposition-mismatch` -- an application's TIME disposition contradicts its fit or
+  lifecycle (for instance `Invest` with both `functionalFit: poor` and `technicalFit:
+  poor`, or `end-of-life` with `Invest`/`Tolerate`); review and correct with the owner.
+* `shared-database-integration` -- applications coupled through a shared database
+  (`integrationPattern: shared-db` or `sharedDatabase: true`); record as technical debt,
+  review in `interfaces`, and plan decoupling via an ADR or roadmap work package.
 
 Three of the kinds are about the portfolio doing one job twice, and they read
 differently from the rest: none of them is a defect on its face.
@@ -153,6 +183,13 @@ are worth a human every time:
 * **A gap with no funding decision behind it.** The tooling cannot see budgets, but
   it can show you the gap next to the constraint or dispensation that explains why
   it is still open. If nothing explains it, that is the finding.
+
+Use `easkills diff --root <repo> --plateau <from> <to>` to inspect exactly what enters
+and leaves between two plateaus, and `easkills propose --root <repo> --from time --as-of
+<date>` (or `--from overlap` for rationalization candidates) to stage `WorkPackage`
+skeletons for unscheduled portfolio decisions. Use `easkills conformance` and
+`easkills correspondences` to check the ISO 42010 Clause 6 loop and §6.9 cross-artifact
+rules alongside the health metrics.
 
 ## Reading maturity
 

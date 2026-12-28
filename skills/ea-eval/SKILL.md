@@ -79,16 +79,21 @@ spent before they existed.
 Two harnesses automate the loop above, and neither is part of the push gate:
 
 ```bash
-python eval/harness/run.py --all --runs 3        # scored against the golden set
-python eval/harness/contracts.py --runs 3        # governance records vs their own rules
+python eval/harness/run.py --all --runs 3          # scored against the golden set
+python eval/harness/contracts.py --runs 3          # governance records vs their own rules
+python eval/harness/entailment.py --workdir <dir>  # quote entailment judge (calibrated on gold)
+python tools/corpus_run.py <scratch-dir>           # external open-licensed ArchiMate corpus
+python tools/simulate.py <out-dir>                 # full offline lifecycle simulation
 ```
 
 `run.py` measures five skills' prose (`ea-intake`; `ea-model` + `ea-capability-map`;
 `ea-stakeholders` + `ea-views`) and fails when a median drops below the spread the
 committed baseline measured. `contracts.py` gives `ea-adr` and `ea-dispensation` a
 scenario and checks properties of the record produced -- there is no gold for a decision
-record, but there are rules it must not break. `docs/SKILL-COVERAGE.md` says which
-instrument covers which skill, and names the two that nothing mechanical covers.
+record, but there are rules it must not break. Host behaviour with and without the plugin
+is measured by the `evals/` cases via `claude plugin eval`. `docs/SKILL-COVERAGE.md` says
+which instrument covers which skill, and names the one (`ea-eval` itself) that nothing
+mechanical covers.
 
 ## Reporting back
 

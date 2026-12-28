@@ -69,6 +69,14 @@ def test_the_workflow_and_the_action_never_interpolate_an_input_into_a_script(re
     assert run_blocks and not any("${{" in block for block in run_blocks), "inputs reach scripts via env only"
     assert "--require-hashes" in action
 
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    wf_inline = re.findall(r"^\s+run:\s*(.+)$", workflow, re.MULTILINE)
+    wf_blocks = re.findall(r"run: \|\n((?:          .*\n)+)", workflow)
+    assert not any("${{" in line for line in wf_inline), "workflow run: lines must pass expressions via env:"
+    assert not any("${{" in block for block in wf_blocks), "workflow run: blocks must pass expressions via env:"
+    assert ".[0].number // empty" in workflow
+    assert "easkills validate-gov --root . --strict" in workflow
+
 
 def test_the_constraints_pin_the_whole_runtime_closure_inside_the_declared_ranges(repo_root):
     pins = scaffold.pinned_versions(repo_root / "constraints.txt")

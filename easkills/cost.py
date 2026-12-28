@@ -21,6 +21,7 @@ Two honesty rules shape the output:
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -186,8 +187,8 @@ def rates(config: dict[str, Any]) -> tuple[str, dict[str, Decimal], list[str]]:
         if key not in BY_KEY:
             problems.append(f"costModel.{key} is not a rate this tool knows how to apply")
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            problems.append(f"costModel.{key}: expected a number, got {value!r}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            problems.append(f"costModel.{key}: expected a finite number, got {value!r}")
             continue
         # str() first: Decimal(0.1) is not 0.1, and money that does not add up is the
         # one arithmetic error nobody forgives in a board pack.

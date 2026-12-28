@@ -129,12 +129,12 @@ def architecture_root(path: Path) -> Path | None:
 
 def gate_for(path: Path) -> tuple[Path, str] | None:
     """(repository root, gate) for a written path, or None if no gate owns it."""
-    if path.suffix not in YAML_SUFFIXES:
+    if path.suffix.lower() not in YAML_SUFFIXES:
         return None
     root = architecture_root(path)
     if root is None:
         return None
-    parts = path.relative_to(root).parts
+    parts = tuple(p.lower() for p in path.relative_to(root).parts)
     for prefix, gate in GOVERNED:
         if parts[: len(prefix)] == prefix:
             return root, gate
@@ -187,10 +187,8 @@ def run_gate(root: Path, gate: str, timeout: float = TIMEOUT_SECONDS) -> GateRes
                 f"{sys.executable} -m pip install -r {PLUGIN_ROOT / 'requirements.txt'}"
             ),
         )
-    handle, report_path = tempfile.mkstemp(prefix="ea-gate-", suffix=".json")
-    os.close(handle)
-    os.unlink(report_path)  # the gate writes it; a stale file must never be read as a result
-    try:
+    with tempfile.TemporaryDirectory(prefix="ea-gate-") as tmpdir:
+        report_path = str(Path(tmpdir) / "report.json")
         try:
             # `-P`: the architecture repository must not be on the import path, or a planted
             # `yaml.py` there would run in place of the real dependency on every governed write.
@@ -212,11 +210,6 @@ def run_gate(root: Path, gate: str, timeout: float = TIMEOUT_SECONDS) -> GateRes
         except (OSError, ValueError):
             tail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
             return GateResult(gate, root, ran=False, problem=f"it exited {done.returncode} without a report: {tail[0]}")
-    finally:
-        try:
-            os.unlink(report_path)
-        except OSError:
-            pass
     summary = data.get("summary") or {}
     return GateResult(
         gate,

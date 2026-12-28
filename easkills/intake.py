@@ -291,7 +291,11 @@ def _sentence_spans(norm: str, para_starts: set[int]) -> list[tuple[int, int]]:
             position = end
         tail = norm[start:para_end].strip()
         if tail:
-            spans.append((start, para_end))
+            end_trim = para_end
+            while end_trim > start and norm[end_trim - 1] == " ":
+                end_trim -= 1
+            if end_trim > start:
+                spans.append((start, end_trim))
     return spans
 
 
@@ -300,8 +304,12 @@ MIN_TABLE_ROW_CHARS = 40
 
 def _substantive(text: str) -> bool:
     stripped = text.lstrip()
-    if stripped.startswith(("#", "*")):
-        return False  # markdown headings and emphasis-only metadata lines
+    if stripped.startswith("#"):
+        return False  # markdown headings
+    # Skip italic/bold metadata and interviewer headings (*Date:*, **Q: ...**),
+    # while keeping markdown bullet items (`* `).
+    if stripped.startswith("*") and not stripped.startswith("* "):
+        return False
     # Table rows carry content, but short ones are headers ("| System | Role |...").
     minimum = MIN_TABLE_ROW_CHARS if stripped.startswith("|") else MIN_SENTENCE_CHARS
     if len(text) < minimum:

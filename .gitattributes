@@ -7,6 +7,12 @@
 oracle/*.xml -text
 oracle/*.xsd -text
 
+# Reference packs are hash-pinned too: raw bytes must stay intact on every OS.
+references/*/model.yaml -text
+references/*/NOTICE.md -text
+**/reference/**/model.yaml -text
+**/reference/**/NOTICE.md -text
+
 # Compiled exchange files are artifacts; keep them byte-stable if ever committed.
 *.archimate -text
 

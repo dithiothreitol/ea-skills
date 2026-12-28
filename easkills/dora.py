@@ -201,17 +201,38 @@ def build(root: Path, today: date | None = None) -> Register:
 
 
 def _attach_functions(model: dsl.Model, scoped: dict[str, Entry]) -> None:
+    """Attach business functions supported directly, or transitively (depth <= 4) when none directly."""
+    outbound: dict[str, list[str]] = {}
     for relationship in sorted(model.relationships.values(), key=lambda r: r.id):
-        if relationship.type not in SUPPORTING:
+        if relationship.type in SUPPORTING and relationship.target in model.elements:
+            outbound.setdefault(relationship.source, []).append(relationship.target)
+    for element_id, entry in scoped.items():
+        direct = {
+            nxt
+            for nxt in outbound.get(element_id, ())
+            if model.elements[nxt].type in FUNCTION_TYPES
+        }
+        if direct:
+            entry.functions = sorted(direct)
             continue
-        entry = scoped.get(relationship.source)
-        target = model.elements.get(relationship.target)
-        if entry is None or target is None or target.type not in FUNCTION_TYPES:
-            continue
-        if target.id not in entry.functions:
-            entry.functions.append(target.id)
-    for entry in scoped.values():
-        entry.functions.sort()
+        seen: set[str] = {element_id}
+        frontier: list[tuple[str, int]] = [(element_id, 0)]
+        found: set[str] = set()
+        while frontier:
+            current, depth = frontier.pop(0)
+            if depth >= 4:
+                continue
+            for nxt in outbound.get(current, ()):
+                target = model.elements.get(nxt)
+                if target is None:
+                    continue
+                if target.type in FUNCTION_TYPES:
+                    found.add(target.id)
+                    continue
+                if nxt not in seen:
+                    seen.add(nxt)
+                    frontier.append((nxt, depth + 1))
+        entry.functions = sorted(found)
 
 
 def _attach_waivers(governance: Any, scoped: dict[str, Entry], today: date) -> None:

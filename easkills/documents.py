@@ -128,7 +128,10 @@ def _read_pdf(path: Path, report: DocumentReport) -> list[str]:
     out: list[str] = []
     for number, page in enumerate(pages, start=1):
         out += [f"## Page {number}", ""]
-        text = page.extract_text() or ""
+        try:
+            text = page.extract_text() or ""
+        except Exception as exc:  # noqa: BLE001
+            raise DocumentError(f"{path.name}: cannot extract text from page {number}: {exc}") from None
         lines = [_clean(line) for line in text.splitlines()]
         lines = [line for line in lines if line]
         if not lines:
@@ -206,7 +209,8 @@ def _shape_lines(shape: Any) -> list[str]:
         return out
     if getattr(shape, "has_text_frame", False) and shape.has_text_frame:
         for paragraph in shape.text_frame.paragraphs:
-            text = _clean("".join(run.text for run in paragraph.runs))
+            raw_text = paragraph.text.replace("\x0b", " ").replace("\n", " ")
+            text = _clean(raw_text)
             if text:
                 out.append(text)
     return out
@@ -257,18 +261,16 @@ def _read_xlsx(path: Path, report: DocumentReport) -> list[str]:
                 1
                 for row, formula_row in zip(rows, formula_rows)
                 for value, written in zip(row, formula_row)
-                if value is None and isinstance(written, str) and written.startswith("=")
+                if value is None
+                and (
+                    (isinstance(written, str) and written.startswith("="))
+                    or (hasattr(written, "text") and str(written.text).startswith("="))
+                )
             )
             cells = [[_cell(value) for value in row] for row in rows]
             cells = [row for row in cells if any(row)]
             state = "" if sheet.sheet_state == "visible" else f" ({sheet.sheet_state})"
             out += [f"## Sheet: {sheet.title}{state}", ""]
-            if not cells:
-                out += ["*(empty sheet)*", ""]
-                continue
-            width = max(max((i + 1 for i, v in enumerate(row) if v), default=0) for row in cells)
-            cells = [row[:width] for row in cells]
-            out += _table(cells) + [""]
             if uncached:
                 report.notes.append(
                     f"sheet '{sheet.title}': {uncached} formula cell(s) carry no cached value (the "
@@ -277,6 +279,12 @@ def _read_xlsx(path: Path, report: DocumentReport) -> list[str]:
                 )
             if state:
                 report.notes.append(f"sheet '{sheet.title}' is {sheet.sheet_state} in the workbook and is included")
+            if not cells:
+                out += ["*(empty sheet)*", ""]
+                continue
+            width = max(max((i + 1 for i, v in enumerate(row) if v), default=0) for row in cells)
+            cells = [row[:width] for row in cells]
+            out += _table(cells) + [""]
         report.sections = len(values.worksheets)
     finally:
         values.close()
@@ -326,7 +334,8 @@ def convert(source: Path, out: Path, overwrite: bool = False) -> DocumentReport:
     body = READERS[suffix](source, report)
     while body and not body[-1]:
         body.pop()
-    report.lines = sum(1 for line in body if line and not line.startswith("#"))
+    placeholders = {"*(no extractable text on this page)*", "*(empty sheet)*"}
+    report.lines = sum(1 for line in body if line and not line.startswith("#") and line not in placeholders)
     if not report.lines:
         raise DocumentError(
             f"{source.name}: nothing readable was found -- " + ("; ".join(report.notes) or "the document is empty")

@@ -260,10 +260,11 @@ def _from_align(root: Path, references: list[str] | None) -> list[Proposal]:
         # (two versions of one taxonomy is the obvious case), and a gap in one is not a
         # gap in the other. Every ALN004 carries the file it came from, which is inside
         # the pack directory.
+        prefix = pack.directory.rstrip("/") + "/"
         gaps = {
             f.concept
             for f in report.findings
-            if f.code == "ALN004" and f.file.startswith(pack.directory)
+            if f.code == "ALN004" and (f.file == pack.directory or f.file.startswith(prefix))
         }
         for node in pack.nodes:
             if node.id not in gaps:
@@ -509,6 +510,8 @@ def _from_ai_act(root: Path, today: date) -> list[Proposal]:
         target
         for element in model.elements.values()
         if element.type == "Assessment"
+        and "trustBoundary" not in element.properties
+        and not element.id.startswith(("asm-threats-", "asm-threat-"))
         for target in element.applies_to
     }
     proposals: list[Proposal] = []
@@ -785,11 +788,6 @@ def propose(
     if not report.proposals:
         return report
 
-    if target.exists():
-        raise ProposeRefusal(
-            f"{target} already exists -- propose never overwrites. Complete or delete what is "
-            "in it, or pass --out to write elsewhere."
-        )
     if dry_run and not print_only:  # --print with --dry-run still prints: neither writes
         return report
 
@@ -812,6 +810,11 @@ def propose(
     report.content = header + "\n" + body
     if print_only:
         return report
+    if target.exists():
+        raise ProposeRefusal(
+            f"{target} already exists -- propose never overwrites. Complete or delete what is "
+            "in it, or pass --out to write elsewhere."
+        )
     # Through a temporary file, so a write that fails part-way leaves nothing behind: a
     # truncated file would be refused by the next run ("never overwrites") and fail its gate.
     temporary = target.with_name(f".{target.name}.partial")

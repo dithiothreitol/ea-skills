@@ -8,10 +8,10 @@ Severity meanings:
 
 * **error** -- the model is wrong. Exit code 1; the compiler refuses to run.
 * **warning** -- the model is questionable. Passes by default, fails under `--strict`.
-* **info** -- a declared, accepted state worth surfacing (currently: assumptions).
+* **info** -- a declared, accepted state worth surfacing (such as assumptions, contested citations, covered dispensations, or advisory reference/anchoring notes).
 
 Three validators share this catalogue: `python -m easkills validate` covers the model
-zones (`ORACLE`/`SCHEMA`/`ID`/`REF`/`PROV`/`GOV`/`MOT`/`STD`/`ISO`/`REL`/`NAME`/`SMELL`/`PLAT`/`SEC`),
+zones (`ORACLE`/`SCHEMA`/`ID`/`REF`/`PROV`/`GOV`/`APR`/`MOT`/`STD`/`ISO`/`REL`/`NAME`/`SMELL`/`PLAT`/`SEC`/`VIEW`),
 `python -m easkills validate-facts` covers the fact register and its clarification
 questions (`FACT`/`ENT`/`SRC`/`QST`), and
 `python -m easkills validate-gov` covers the standards base, governance log, the
@@ -76,6 +76,7 @@ actually die: content nobody owns, that nobody revisits. They are mandatory in t
 | `GOV003` | error | `lastReviewed` is not a valid ISO date. |
 | `GOV004` | warning | Not reviewed within `stalenessDays` (default 365). |
 | `GOV005` | warning | `lastReviewed` is in the future. |
+| `GOV006` | warning | An element's `owner`, `businessOwner`, `technicalOwner` or `dataSteward` is not listed in `org/teams.yaml` (by id, name, email or alias). Silent when the repository does not maintain `org/teams.yaml`. |
 
 ## Layer 2 -- ArchiMate semantics
 
@@ -83,7 +84,10 @@ actually die: content nobody owns, that nobody revisits. They are mandatory in t
 |---|---|---|
 | `REL001` | error | The relationship type is not permitted between these two element types by the ArchiMate 3.2 matrix. The message lists what *is* permitted, and says so explicitly when the relationship would be legal in the opposite direction -- swapped endpoints are the most common authoring mistake. |
 | `REL002` | error | Composition or aggregation closes a cycle. Structural containment must form a hierarchy. |
-| `REL003` | warning | Another relationship already has the same type, source and target. |
+| `REL003` | warning | Another relationship already has the same type, source and target (or reversed endpoints for an undirected `Association`). |
+| `REL004` | error | A `Junction` has fewer than two incident relationships, mixes different relationship types, or routes a relationship between endpoints the ArchiMate 3.2 matrix does not permit directly. |
+| `REL005` | error | `Specialization` closes a cycle, or a `Specialization`, `Realization`, `Serving`, `Assignment`, `Composition` or `Aggregation` relationship self-loops (`source == target`). |
+| `REL006` | warning | A relationship-type-specific attribute is used on the wrong relationship type (`accessType` outside `Access`, `modifier` outside `Influence`, or `isDirected` outside `Association`). |
 
 ## Layer 2 -- motivation and applicability (AD-09)
 
@@ -433,6 +437,9 @@ idiomatic modelling teaches people to ignore the report.
 | `RDY010` | warning | cross | The fact register covers a layer (via `topics:`) that the model leaves empty — evidence gathered and never modelled, the one kind of incompleteness the *sources* can prove. The facts carrying the topic are named. `topics:` is a free tag by schema, so only values that name a layer are read: `risk` and `integration` are real topics in the golden set and neither is a layer. |
 | `RDY011` | warning | Strategy | A `ValueStream` nothing enables: no capability serves it or any of its stages, and nothing realizes it. Stages are value streams composed into the stream, so the check walks the whole containment family -- a stream whose stage is served is enabled through it, and the stage of a served stream is not flagged on its own. |
 | `RDY012` | warning | Motivation | A `Goal` or `Outcome` nothing realizes: an end no part of the architecture is claimed to produce. Either the realizing capability, outcome or requirement is unmodelled, or the aspiration has no plan behind it -- and only the second is worth keeping as it is. |
+| `RDY013` | warning | Application | A `DataObject` realizing no `BusinessObject` (active once the model contains at least one `BusinessObject`). Logical data without a conceptual link cannot be traced back to the business entity it represents. |
+| `RDY014` | warning | Application | A `DataObject` with no `dataClassification` (active once any element in the model uses `dataClassification`). Unclassified data objects cannot be exposure-assessed or governed under `SEC001`. |
+| `RDY015` | warning | Application | A `DataObject` with no `dataSteward` (active once any `DataObject` declares a `dataSteward`, or whenever a `DataObject` has neither `dataSteward` nor `owner`). Master data without a named steward drifts silently between systems. |
 
 ## Reference alignment -- `align` (the ALN family)
 

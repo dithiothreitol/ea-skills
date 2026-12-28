@@ -102,8 +102,20 @@ class Layout:
         s_top, s_bottom = self.bands[s.band]
         t_top, t_bottom = self.bands[t.band]
         if t.band == s.band:
-            gutter = s_bottom + GAP_Y / 2
-            points = [(s.cx, s.bottom), (s.cx, gutter), (t.cx, gutter), (t.cx, t.bottom)]
+            if s.parent is not None and s.parent == t.parent:
+                # Siblings inside one nested container: route in the local gutter between
+                # inner rows (or right below their row) rather than dropping through lower
+                # rows to the outer band's gutter.
+                local_gutter = max(s.bottom, t.bottom) + INNER_GAP / 2
+                if s.y == t.y:
+                    points = [(s.cx, s.bottom), (s.cx, local_gutter), (t.cx, local_gutter), (t.cx, t.bottom)]
+                else:
+                    parent = self.boxes[s.parent]
+                    margin_x = parent.right - INNER_PAD / 2
+                    points = [(s.right, s.cy), (margin_x, s.cy), (margin_x, t.cy), (t.right, t.cy)]
+            else:
+                gutter = s_bottom + GAP_Y / 2
+                points = [(s.cx, s.bottom), (s.cx, gutter), (t.cx, gutter), (t.cx, t.bottom)]
         elif t.band > s.band:
             leave, arrive = s_bottom + GAP_Y / 2, t_top - GAP_Y / 2
             channel = self._channel(s.band + 1, t.band, (s.cx + t.cx) / 2, s.cx, t.cx)

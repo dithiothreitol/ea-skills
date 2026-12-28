@@ -33,15 +33,15 @@ parser; `python -m easkills <command> --help` is the same information, per comma
 | Flag | What it does | Commands |
 |---|---|---|
 | `--root <path>` | Repository root (default: cwd; on `doctor`, none -- the machine only) | all except `gen-schema`, `pin-oracle`, `oracle-info`, `init` |
-| `--zone approved\|staging` | Which zone to read; governance metadata is mandatory in `approved` | `validate`, `compile`, `render`, `impact`, `align`, `readiness`, `rtm`, `exposure`, `query`, `export` |
+| `--zone approved\|staging` | Which zone to read; governance metadata is mandatory in `approved` | `validate`, `compile`, `render`, `portal`, `impact`, `align`, `readiness`, `rtm`, `crud-matrix`, `interfaces`, `arb-pack`, `exposure`, `query`, `export` |
 | `--strict` | Warnings fail too (on `conformance`: any failed clause fails; on `align`: gaps fail; on `readiness`: any open checkpoint fails) | `validate`, `validate-facts`, `validate-gov`, `conformance`, `check`, `align`, `readiness`, `dora-register`, `ai-act-register`, `gdpr-register`, `trend` (a regression since the previous snapshot fails) |
-| `--as-of YYYY-MM-DD` | Evaluate date-dependent checks against a fixed date, for reproducibility | `validate-gov`, `staleness`, `kpi`, `debt`, `conformance`, `correspondences`, `roadmap`, `context`, `check`, `impact`, `dora-register`, `ai-act-register`, `gdpr-register`, `maturity`, `propose` (**required** there), `promote` (**required** unless `--dry-run`: the approval record's date, and the gate's) |
-| `--json <file>` | Write the machine-readable report alongside the rendered one. On `chunk` it takes **no argument** and prints JSON to stdout instead | `validate`, `validate-facts`, `validate-gov`, `staleness`, `kpi`, `debt`, `conformance`, `correspondences`, `delta`, `roadmap`, `coverage`, `score`, `chunk`, `check`, `import`, `impact`, `intake-csv`, `intake-doc`, `intake-redact`, `align`, `readiness`, `dora-register`, `ai-act-register`, `maturity`, `propose`, `rtm`, `glossary`, `exposure`, `gdpr-register`, `trend`, `diff`, `query` |
-| `--out <path>` | Output file (or directory, for `render`) instead of the default location; on `rtm` and `glossary` a `.csv` suffix writes CSV, anything else markdown | `compile`, `render`, `docs`, `context`, `import`, `intake-csv`, `intake-doc`, `intake-redact`, `review`, `dora-register`, `ai-act-register`, `gdpr-register`, `propose`, `rtm`, `glossary`, `export` (a directory) |
+| `--as-of YYYY-MM-DD` | Evaluate date-dependent checks against a fixed date, for reproducibility | `validate-gov`, `staleness`, `kpi`, `debt`, `conformance`, `correspondences`, `roadmap`, `portal`, `context`, `arb-pack`, `check`, `impact`, `dora-register`, `ai-act-register`, `gdpr-register`, `maturity`, `propose` (**required** there), `promote` (**required** unless `--dry-run`: the approval record's date, and the gate's) |
+| `--json <file>` | Write the machine-readable report alongside the rendered one. On `chunk` it takes **no argument** and prints JSON to stdout instead | `validate`, `validate-facts`, `validate-gov`, `staleness`, `kpi`, `debt`, `conformance`, `correspondences`, `delta`, `roadmap`, `portal`, `coverage`, `score`, `chunk`, `check`, `import`, `impact`, `intake-csv`, `intake-doc`, `intake-datacontract`, `intake-api`, `intake-bpmn`, `intake-redact`, `align`, `readiness`, `dora-register`, `ai-act-register`, `maturity`, `propose`, `rtm`, `crud-matrix`, `interfaces`, `arb-pack`, `glossary`, `exposure`, `gdpr-register`, `trend`, `diff`, `query` |
+| `--out <path>` | Output file (or directory, for `render`, `portal`, `export`, and `dora-register --format its-csv`) instead of the default location; on `rtm`, `crud-matrix`, `interfaces` and `glossary` a `.csv` suffix writes CSV, anything else markdown | `compile`, `render`, `docs`, `portal`, `context`, `arb-pack`, `import`, `intake-csv`, `intake-doc`, `intake-datacontract`, `intake-api`, `intake-bpmn`, `intake-redact`, `review`, `dora-register`, `ai-act-register`, `gdpr-register`, `propose`, `rtm`, `crud-matrix`, `interfaces`, `glossary`, `export` (a directory) |
 | `--skip-validation` | Build from a model with validation errors (not recommended) | `compile`, `docs` |
-| `--scope <element-id>` | The element the command is about | `context`, `check`, `impact` |
+| `--scope <element-id>` | The element the command is about | `context`, `arb-pack`, `check`, `impact` |
 | `--repo <path>` | The *consuming* repository being checked (`--root` stays the EA repository) | `check` |
-| `--lang en\|pl` | Language of the generated document; terminal output and rule messages stay English. On `docs`, a non-English description is written beside the English one (`architecture-description.pl.md`) | `docs`, `dora-register`, `ai-act-register`, `gdpr-register` |
+| `--lang en\|pl` | Language of the generated document; terminal output and rule messages stay English. On `docs`, a non-English description is written beside the English one (`architecture-description.pl.md`) | `docs`, `portal`, `arb-pack`, `dora-register`, `ai-act-register`, `gdpr-register` |
 | `--format <name>` | Output format: `markdown\|its-csv` on `dora-register`, `plantuml\|mermaid` on `export` (required there) | `dora-register`, `export` |
 | `--reference <name>` | The reference pack under `reference/` (repeatable on `align` and `propose --from align`, where the default is every pack present; required on `pin-reference`) | `align`, `pin-reference`, `propose` |
 
@@ -53,9 +53,9 @@ flag that only decorated the report header would be exactly the decorative confo
 
 | Command | Checks | Rules |
 |---|---|---|
-| `validate [--zone approved\|staging] [--strict] [--json]` | The model: schema, identifiers, references, provenance (quotes located in sources; fact references re-verified), governance metadata, ArchiMate 3.2 relationship matrix, structural cycles, motivation bindings, standards lifecycle, ISO 42010 loop, naming, smells. `staging` validates as an overlay on `approved`. | `ORACLE* SCHEMA* ID* REF* PROV* GOV* REL* MOT* STD* ISO* NAME* SMELL*` |
+| `validate [--zone approved\|staging] [--strict] [--json]` | The model: schema, identifiers, references, provenance (quotes located in sources; fact references re-verified), governance metadata, approval seal, ArchiMate 3.2 relationship matrix, structural cycles, motivation bindings, standards lifecycle, ISO 42010 loop, roadmap plateaus, security hygiene, view layout hints, naming, smells. `staging` validates as an overlay on `approved`. | `ORACLE* SCHEMA* ID* REF* PROV* GOV* APR* REL* MOT* STD* ISO* PLAT* SEC* VIEW* NAME* SMELL*` |
 | `validate-facts [--strict] [--json]` | The fact register: schema, duplicate ids/statements, quotes located in sources, entity references and alias uniqueness, uncited sources -- and the clarification questions in `facts/questions/`: quote located, answers pointing at real facts, real dates. | `FACT* ENT* SRC* QST*` |
-| `validate-gov [--strict] [--as-of] [--json]` | Standards base, decisions, dispensations (expiry is loud), compliance assessments, service catalog and demand ledger (SLA hygiene). | `SIB* DEC* DISP* COMP* SVC* REQ*` |
+| `validate-gov [--strict] [--as-of] [--json]` | Standards base, decisions, dispensations (expiry is loud), compliance assessments, service catalog, demand ledger (SLA hygiene), and §6.9 correspondences. | `SIB* DEC* DISP* COMP* SVC* REQ* CORR*` |
 
 Full catalogue with severities and rationale: [RULES.md](RULES.md).
 
@@ -92,9 +92,10 @@ reports is a finding a manual run would not.
 | `compile [--zone] [--out] [--skip-validation]` | DSL → ArchiMate Open Exchange XML (`build/model.xml`), XSD-validated offline, byte-stable. Refuses a model with errors. |
 | `promote [--file <staging-file>]... [--dry-run] --approved-by WHO --as-of DATE` / `promote --seal-existing --approved-by WHO --as-of DATE` | **The only write path into `approved/`.** Validates the *post-move* result by approved-zone standards — a staging file replaces the approved file of the same name, so the gate sees exactly what the move produces; on a clean gate moves the files, naming any approved concepts the replacement removes, and writes the **approval record** (`governance-log/approvals/approval-<date>-<NN>.yaml`): who signed (`--approved-by`), when (`--as-of`, never the clock), the SHA-256 of every moved file, and the concepts added, changed, removed and accepted on assumption. Both flags are required unless `--dry-run`. `--seal-existing` writes the one initial record for what an adopting repository's approved zone already holds -- it moves nothing, refuses an invalid zone, and refuses to run twice. Partial promotion supported. The commit carrying the moved files and the record is who signed; the record is what `validate` checks from then on (`APR001`-`APR003`). |
 | `review [--file <staging-file>]... [--out file.md]` | The **review sheet** a signer reads before `promote`: every staged claim beside its evidence -- each quote with its file and line, through which fact, with the fact's confidence -- grouped weakest first (no evidence, disputed, implied, approximate, verbatim), opened by what the promotion changes on disk, replaced files and deleted concepts included. Decides nothing, writes only the sheet; deterministic. Nothing staged is a refusal (exit 1), not an empty sheet. |
-| `render [--zone] [--out] [--heatmap PROPERTY]` | Views → deterministic SVG (`docs/views/`), no external toolchain. A name too long for its box wraps onto a second line, and only the second line is ever cut. `--heatmap` colours every box by one property (any element property, or `owner`, `layer`, `type`) instead of by layer, with a legend counting each value and the elements carrying none drawn dashed; a closed vocabulary keeps its schema order, so a value has the same colour in every view. Heatmaps are written beside the views as `<view>.heatmap-<property>.svg`, never over them. |
+| `render [--zone] [--out] [--heatmap PROPERTY] [--roadmap]` | Views → deterministic SVG (`docs/views/`), no external toolchain. A name too long for its box wraps onto a second line, and only the second line is ever cut. `--heatmap` colours every box by one property instead of by layer, written beside the views as `<view>.heatmap-<property>.svg`. `--roadmap` renders the Implementation & Migration plateau timeline (plateaus, `plateauOverrides`, gaps, work packages and unscheduled intent) to `<out>/roadmap.svg`. |
 | `export --format plantuml\|mermaid [--view ID] [--zone] [--out DIR]` | Views as diagram text for the tools architects already paste into. PlantUML uses the ArchiMate library in PlantUML's standard library (`!include <archimate/Archimate>`), one procedure per element and relationship type, checked against that library; Mermaid has no ArchiMate notation, so a view becomes a flowchart with the layer colours `render` uses and dashed Realization/Specialization. Byte-stable; layout is left to the receiving tool. One `--view` without `--out` prints to stdout; otherwise one file per view under `--out` (default `build/diagrams/`). |
 | `docs [--out] [--skip-validation] [--lang]` | Renders views and generates the architecture description (ISO 42010 Clause 6 shape, TIME portfolio, capability support, open assumptions) from `approved/` only. Deterministic; commit the output — CI checks freshness. |
+| `portal [--zone] [--out] [--as-of] [--lang] [--json]` | Builds a self-contained, zero-CDN offline interactive HTML portal (`build/portal/index.html`, `style.css`, `app.js`, `data.json`, interactive `views/*.svg`): clickable diagram nodes with provenance quotes, impact & exposure path highlighting, live faceted explorer, capability heatmap switcher, TIME 2×2 grid, ICD interfaces, CRUD matrix, RTM, roadmap, EA debt and glossary. Works both over HTTP and directly via `file:///`. |
 
 `--zone staging` means the same overlay everywhere (`validate`, `compile`, `render`): a
 delta is read against the approved model it proposes to change.
@@ -104,7 +105,10 @@ delta is read against the approved model it proposes to change.
 | Command | Does |
 |---|---|
 | `intake-csv --file <export>.csv [--out] [--overwrite] [--json]` | Converts a tabular export (CSV, and therefore Excel) into a citable source document in `facts/sources/`: a markdown table whose header records the original file's SHA-256, encoding and delimiter, so a verified quote stays traceable to the bytes it came from. Delimiter is chosen by consistent column count, not frequency; cells keep their pipes (escaped) and lose their line breaks (reported); ragged rows are padded and named. Nothing is interpreted — no column is mapped to a model field. |
-| `intake-doc --file <doc> [--out] [--overwrite] [--json]` | The same for a PDF, Word document, PowerPoint deck or Excel workbook: markdown in `facts/sources/` whose header records the original's SHA-256 and the library and version that read it. Body order is kept (a table stays between the paragraphs about it), headings stay headings, every sheet and every slide is converted, speaker notes included. What cannot be read is said, not skipped: a PDF page with no text layer (no OCR is done) and a formula with no cached value are named in the header. The libraries are an optional extras group (`pip install -r requirements-intake.txt`); without them Without them the command refuses and names the install line. Nothing is interpreted. |
+| `intake-doc --file <doc> [--out] [--overwrite] [--json]` | The same for a PDF, Word document, PowerPoint deck or Excel workbook: markdown in `facts/sources/` whose header records the original's SHA-256 and the library and version that read it. Body order is kept (a table stays between the paragraphs about it), headings stay headings, every sheet and every slide is converted, speaker notes included. What cannot be read is said, not skipped: a PDF page with no text layer (no OCR is done) and a formula with no cached value are named in the header. The libraries are an optional extras group (`pip install -r requirements-intake.txt`); without them the command refuses and names the install line. Nothing is interpreted. |
+| `intake-datacontract --file <contract> [--out] [--overwrite] [--json]` | Converts an ODCS / Data Contract Specification (YAML/JSON), dbt `schema.yml`, JSON Schema, or SQL DDL (`.sql`) file into a citable markdown document in `facts/sources/` recording the original bytes' SHA-256, format, datasets and columns. Pure standard library + PyYAML; nothing is interpreted into model elements. |
+| `intake-api --file <spec> [--out] [--overwrite] [--json]` | Converts an OpenAPI 3.x / Swagger 2.0 or AsyncAPI 2.x–3.x specification (YAML/JSON) into a citable markdown document in `facts/sources/` recording SHA-256, security schemes, HTTP endpoints or event channels. Pure standard library + PyYAML. |
+| `intake-bpmn --file <diagram.bpmn> [--out] [--overwrite] [--stage] [--json]` | Converts a BPMN 2.0 XML diagram (`<definitions>`) into a SHA-256-pinned citable markdown source in `facts/sources/` preserving participants, lanes, activities, events, gateways, sequence flows and message flows. With `--stage`, also writes a skeletal ArchiMate staging proposal under `model/staging/proposed-bpmn-<slug>.yaml` citing verbatim rows in the generated markdown. |
 | `intake-redact --file <source> --map <map.yaml> [--out] [--overwrite] [--json]` | The committable copy of a sensitive text source (`.md`/`.txt`, kept outside git -- the scaffold ignores `facts/sources-private/`): applies a human-written replacement map (`replacements: [{find, replace}]`, in order, case-sensitive, nothing detected or inferred) and writes the copy into `facts/sources/` with a header recording the original's SHA-256 and how many replacements were made -- never the map, which names what was removed. A rule that matched nothing is reported (a name spelled differently is a name left in); a map that would put back what it removes is refused. |
 | `chunk [--file <source>] [--max-chars N] [--json]` | Splits sources into deterministic extraction chunks with exact line ranges and stable ids. |
 | `coverage [--min-coverage PCT] [--json]` | Which substantive source statements no fact cites, with line numbers — candidate clarification questions. Advisory unless the threshold gate is used. |
@@ -114,6 +118,9 @@ delta is read against the approved model it proposes to change.
 | Command | Does |
 |---|---|
 | `rtm [--zone] [--json] [--out file.csv\|file.md]` | Requirement traceability, derived: for every `Requirement`, `Constraint`, `Principle` and `Goal`, what it binds (`appliesTo`), what realizes it, the facts and sources evidencing it, and the decisions and compliance assessments about it or what it binds. Each row carries the flags `unbound`, `unrealized`, `assumed` where they hold -- facts about the row, not findings. |
+| `crud-matrix [--zone] [--json] [--out file.csv\|file.md]` | Data architecture CRUD matrix, derived from ArchiMate 3.2 `Access` relationships and their `accessType` (`Read`, `Write`, `ReadWrite`, `Access`, plus optional `properties.crud`): maps every accessor against every `DataObject`, names each declared `systemOfRecord`, and flags `split-brain-master-data` (multiple writing `ApplicationComponent`s with no `systemOfRecord`) and `unwritten-data-object` (typed reads with no writer). |
+| `interfaces [--zone] [--json] [--out file.csv\|file.md]` | Integration Control Document (ICD) catalog: derives integration edges (`Flow`, `Serving`, `Triggering`, plus `shared-db` `Access`), naming source/target owners, integration pattern (`sync-api`, `async-event`, `batch-file`, `shared-db`), trust-zone crossings, data objects, SLA/RTO and contract specs, and surfaces `shared-database-integration`. |
+| `arb-pack --scope <id> [--zone] [--as-of] [--out] [--lang] [--json]` | Architecture Review Board (ARB / HLD) decision pack for one `WorkPackage` or element: scope, affected capabilities, Baseline→Target plateaus (with `plateauOverrides`), integration changes, change impact, security exposure, governing obligations (including ABB→SBB inheritance), standards, standing ADRs, open dispensations and open assumptions. |
 | `glossary [--json] [--out file.csv\|file.md]` | The entity table as a glossary: each term with its aliases and documentation, the facts that mention it, and the model elements that answer to it -- by name or alias first, by citing one of its facts only when no element carries the name. |
 
 Neither is a gate and both exit 0. Edit the records they are derived from, never the table.
@@ -144,7 +151,7 @@ Neither is a gate and both exit 0. Edit the records they are derived from, never
 | `conformance [--strict] [--as-of] [--json]` | ISO/IEC/IEEE 42010:2022 Clause 6 checklist — `pass`/`fail` where checkable, explicit `gap` where not (never silent conformance). `--strict` exits 1 on any fail. |
 | `correspondences [--as-of] [--json]` | ISO 42010 §6.9: every relation that crosses out of the model — into the governance log, into the fact register — with the rule it is held to and the code that enforces it. Derived from the records that already declare them, so the table cannot drift from the records. |
 | `roadmap [--as-of] [--json]` | The Implementation & Migration layer read as a plan: plateaus in `plateauDate` order with what each holds, the gaps between them, and every Migrate/Eliminate disposition no plateau carries — a portfolio decision nothing schedules. |
-| `delta [--json]` | Continuous-ingestion input: entities with no model counterpart, facts no concept cites. Candidates, not defects. |
+| `delta [--saas-export <csv>] [--json]` | Continuous-ingestion input: entities with no model counterpart, facts no concept cites, plus optional `--saas-export <csv>` comparing an IdP/SSO or spend CSV export against approved applications and entity aliases to surface Shadow IT candidates. Candidates, not defects. |
 | `impact --scope <element-id> [--zone] [--depth N] [--as-of] [--json]` | Blast radius of a change: transitive affected elements (nearest first, each with the relationship it travelled), the stakeholder groups reached through views and concerns, plus decisions, obligations, waivers, consumer requests and unowned elements inside it. Propagation direction is declared per relationship type; `Association` is reported as adjacency and never traversed. Computes the arithmetic half of the TOGAF Phase H test — the classification stays a recorded judgement. Unlike `docs`, it accepts `--zone staging`: the dangerous error here is a radius that looks *small*. |
 | `context --scope <element-id> [--out] [--as-of]` | Agent context pack (AD-09): binding requirements via `appliesTo`, standards with waivers, applicable decisions, integration neighbours — approved-only, scope-filtered, opened by a mandatory freshness label. A Capability scope expands to its realizers. |
 
@@ -303,9 +310,10 @@ reason: `PLAT001` makes a plateau without a `plateauDate` an error, and supplyin
 date would put a schedule nobody agreed into the model. The generator produces the work
 of scheduling; the human creates the plateau once the date is decided.
 
-`--as-of` is **required here and nowhere else**. Every other command *reports* a date;
-this one writes it into a file that gets committed, and a wall-clock stamp would make the
-same repository produce a different file tomorrow.
+`--as-of` is **required** here (as well as on `promote` unless `--dry-run`, and on
+`kpi --snapshot`). Every other command *reports* a date; these commands write it into a
+file that gets committed, and a wall-clock stamp would make the same repository produce a
+different file tomorrow.
 
 ## Regulatory reporting
 
@@ -317,20 +325,22 @@ same repository produce a different file tomorrow.
 
 **Generators, not attestations.** Each document's structure follows what its regulation
 asks about — the ESAs' implementing technical standards for DORA, the Act's risk classes,
-operator roles and oversight for AI; its content comes from the model and nowhere else;
+operator roles and oversight for AI, and Art. 30(1) for GDPR; its content comes from the
+model and nowhere else;
 no legal review has happened and no completeness against the official templates or duties
 is claimed. The generated file carries that paragraph in its own header, *above* the
 tables.
 
-The last section is the reason either document is safe to hand over: **the register names
-its own gaps** — every field the template wants that the model does not carry, with the
-element ids missing it. A register that quietly omitted what it could not fill would be
-indistinguishable from a complete one.
+The last section is the reason each of the three documents is safe to hand over: **the
+register names its own gaps** — every field the template wants that the model does not
+carry, with the element ids missing it. A register that quietly omitted what it could not
+fill would be indistinguishable from a complete one.
 
 With **nothing in scope, no document is produced at all** and the command reports why.
 That is the right answer for an organisation the regulation does not apply to (the worked
-example is a food wholesaler, and is deliberately left out of both scopes) and the wrong
-one for an organisation that has simply not tagged its ICT services or AI systems yet —
+example is a food wholesaler, and is deliberately left out of all three scopes) and the
+wrong one for an organisation that has simply not tagged its ICT services, AI systems or
+processing activities yet —
 the message says which question you are looking at. `--out` refuses rather than writing
 an empty page.
 
@@ -353,13 +363,13 @@ silent until a repository uses the property it reads.
 
 | Command | Does |
 |---|---|
-| `check --scope <element-id> [--repo <path>] [--sbom <file>]... [--strict] [--as-of] [--json]` | Runs in a *product* repository's CI: reads its dependency manifests (`package.json`, `pom.xml`, `requirements.txt`, `pyproject.toml` — PEP 621 and Poetry) and any SBOM passed with `--sbom` (CycloneDX or SPDX JSON; a `detect:` rule names the package by URL without its version) and reports them against the standards its EA element claims — retired without a waiver is an error, deprecated warns, a covering dispensation is reported with its expiry, and a governed dependency the model does not record comes back as drift. Detection is declared by each SIB entry (`detect:`), never inferred, and the consuming repository maintains no integration manifest: `--scope` is the whole convention. |
+| `check --scope <element-id> [--repo <path>] [--sbom <file>]... [--datacontract <file>]... [--openapi <file>]... [--strict] [--as-of] [--json]` | Runs in a *product* repository's CI: reads its dependency manifests (`package.json`, `pom.xml`, `requirements.txt`, `pyproject.toml` — PEP 621 and Poetry), any SBOM passed with `--sbom` (CycloneDX or SPDX JSON), any data contract passed with `--datacontract` (`manifest: datacontract`), and any OpenAPI/AsyncAPI spec passed with `--openapi` (`manifest: openapi`), and reports them against the standards its EA element claims. |
 
 ## Serving the model
 
 | Command | Does |
 |---|---|
-| `serve [--root]` | The approved model as a **read-only MCP server** over stdio (standard library only; MCP handshake revisions 2024-11-05 to 2025-11-25). Its tools — `validate`, `kpi`, `trend`, `staleness`, `debt`, `roadmap`, `readiness`, `impact`, `exposure`, `query`, `diff_plateaus`, `diff_since`, `context`, `rtm`, `glossary` and the three registers — each a report function, each marked read-only; the architecture description and a context pack per application component and capability as resources, plus a template for any element. Nothing that writes is reachable, staging is never read, and every call reads the files again. The repository is the nearest directory at or above `--root` (default `$CLAUDE_PROJECT_DIR`, else the working directory) holding `ea.config.yaml`. The Claude Code plugin registers it as `easkills`; any MCP host can run `easkills serve`. Exits 0 when stdin closes. |
+| `serve [--root]` | The approved model as a **read-only MCP server** over stdio (standard library only; MCP handshake revisions 2024-11-05 to 2025-11-25, gating `annotations`, `structuredContent` and `title` to the negotiated version). Its 30 read-only tools — `validate`, `validate_facts`, `validate_gov`, `align`, `conformance`, `correspondences`, `coverage`, `delta`, `maturity`, `doctor`, `kpi`, `trend`, `staleness`, `debt`, `roadmap`, `readiness`, `impact`, `exposure`, `query`, `diff_plateaus`, `diff_since`, `context`, `rtm`, `crud_matrix`, `interfaces`, `arb_pack`, `glossary` and the three registers — each run a report function and write nothing; the architecture description and paginated context packs for application components and capabilities are exposed as resources, plus a template for any element. Staging is never read, and every call reads the files again. The repository is the nearest directory at or above `--root` (default `$EASKILLS_ROOT`, else `$CLAUDE_PROJECT_DIR`, else cwd) holding `ea.config.yaml`. Any MCP host can run `easkills serve` (see [MULTI-HOST.md](MULTI-HOST.md)). Exits 0 when stdin closes. |
 
 ## Evaluation
 
@@ -371,11 +381,12 @@ silent until a repository uses the property it reads.
 
 | Command | Does |
 |---|---|
-| `gen-schema` | Regenerates every JSON Schema under `schema/` — all fifteen, from one registry, each freshness-tested against its committed copy (the model schema derives from the oracle, so a stale one would accept what the validator rejects). |
+| `gen-schema` | Regenerates every JSON Schema under `schema/` — all sixteen, from one registry, each freshness-tested against its committed copy (the model schema derives from the oracle, so a stale one would accept what the validator rejects). |
 | `oracle-info` | Oracle version, concept coverage, checksum pin status. |
 | `pin-oracle` | Rewrites the SHA-256 pins — only for deliberate, reviewed oracle upgrades; never to silence `ORACLE001`. |
 | `init <directory>` | Scaffolds a new architecture repository from the tooling's own `template/` -- so a plugin user, who has no clone, can start -- with `toolingVersion` in `ea.config.yaml` and the composite action in `.github/workflows/ea-gates.yml` pinned to the running release. Also writes `CODEOWNERS` for the signed zone, the approval records and the standards base, `.gitattributes` keeping sources byte-exact, and `.gitignore` keeping `facts/sources-private/` out of history. Refuses a directory that is not empty. |
 | `doctor [--root]` | One line per thing that can make a gate wrong or slow: the interpreter, the runtime dependencies against `constraints.txt`, the oracle pins, the plugin's hooks, git; with `--root` also the repository's `toolingVersion` (older than required fails; newer points at the CHANGELOG's *Upgrading* sections) and its seal. Exit 1 on a failure, never on a warning. Runs whatever `toolingVersion` says -- it is how a mismatch is diagnosed. |
+| `install-git-hooks [--root] [--force]` | Installs a host-agnostic git `pre-commit` hook in `<root>/.git/hooks/pre-commit` that enforces the approved-zone seal (`APR001`–`APR003`) and runs the owning gates (`validate-facts`, `validate --zone staging`, `validate-gov`) on staged changes regardless of which editor or AI agent host made them. Never overwrites a foreign hook without `--force`. |
 
 ## Exit-code contract, in one table
 

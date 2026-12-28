@@ -10,13 +10,14 @@ and living governance out. All of it in git.
 [![CI](https://github.com/dithiothreitol/ea-skills/actions/workflows/ci.yml/badge.svg)](https://github.com/dithiothreitol/ea-skills/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Validation rules](https://img.shields.io/badge/validation%20rules-170-brightgreen.svg)](docs/RULES.md)
+[![Validation rules](https://img.shields.io/badge/validation%20rules-177-brightgreen.svg)](docs/RULES.md)
 [![ArchiMate 3.2](https://img.shields.io/badge/ArchiMate-3.2-orange.svg)](oracle/NOTICE.md)
 [![ISO/IEC/IEEE 42010](https://img.shields.io/badge/ISO%2FIEC%2FIEEE-42010%3A2022-lightgrey.svg)](docs/RULES.md)
 
 [Quickstart](#quickstart) ·
 [How it works](#design-principles) ·
 [Tutorial](docs/GETTING-STARTED.md) ·
+[Multi-host](docs/MULTI-HOST.md) ·
 [CLI reference](docs/CLI.md) ·
 [Rule catalogue](docs/RULES.md) ·
 [Design & research](docs/BLUEPRINT.md) ·
@@ -58,7 +59,7 @@ A clean gate, with the one declared assumption surfaced instead of buried:
 ```
 $ python -m easkills validate --root eval/example
 EA model validation -- zone 'approved' at .../eval/example
-ArchiMate oracle 3.2; 17 elements, 15 relationships, 4 views
+ArchiMate oracle 3.2; 20 elements, 19 relationships, 4 views
 
 INFO    PROV006  model/approved/strategy.yaml:elements[3] [goal-shorten-lead-time]
          assumed, pending confirmation: Inferred from operational pain described in the
@@ -161,16 +162,16 @@ flowchart LR
 ```
 
 Every arrow is a deterministic command with an exit-code contract, and every stage is
-driven by one of the **26 [agent skills](skills/)** — from `ea-intake` through
+driven by one of the **28 [agent skills](skills/)** — from `ea-intake` through
 `ea-approve` to `ea-board`. The orchestrator (`ea-run`) routes requests catalog-first
 and keeps the stage order honest.
 
 | Stage | Skills | Deterministic gate |
 |---|---|---|
-| Ingest | `ea-intake`, `ea-delta-ingest`, `ea-import` | `validate-facts`, `coverage --min-coverage`; `intake-csv` and `intake-doc` make a spreadsheet, PDF, Word, PowerPoint or Excel file citable; clarification questions are records (`QST*`); `import` lands in staging, all `assumed` |
-| Model | `ea-capability-map`, `ea-model`, `ea-validate` | `validate` (staging as overlay), 3-repair cap |
+| Ingest | `ea-intake`, `ea-delta-ingest`, `ea-import`, `ea-data` | `validate-facts`, `coverage --min-coverage`; `intake-csv`, `intake-doc`, `intake-datacontract`, `intake-api` and `intake-bpmn` make spreadsheets, Office/PDF, ODCS/dbt/DDL, OpenAPI/AsyncAPI and BPMN 2.0 XML citable; `delta --saas-export` flags Shadow IT; `import` lands in staging, all `assumed` |
+| Model | `ea-capability-map`, `ea-model`, `ea-data`, `ea-roadmap`, `ea-validate` | `validate` (staging as overlay; `REL001`–`REL006`), `crud-matrix`, `interfaces`, `render --roadmap`, `arb-pack`, 3-repair cap |
 | Publish | `ea-approve` | `review` — every staged claim beside its evidence, weakest first; `promote --approved-by --as-of` — the only write path into `approved/`, writing the approval record that seals what it moved (`APR*`) |
-| Document | `ea-stakeholders`, `ea-views`, `ea-docs` | `docs`, `render`, ISO loop rules, freshness CI check; `rtm` and `glossary` derive the traceability matrix and the glossary, as CSV for a spreadsheet when asked; `export` writes views as PlantUML (ArchiMate notation) or Mermaid; `render --heatmap` colours any view by a property |
+| Document | `ea-stakeholders`, `ea-views`, `ea-docs` | `docs`, `render`, `portal` (zero-CDN interactive offline HTML portal), ISO loop rules, freshness CI check; `rtm` and `glossary` derive the traceability matrix and the glossary, as CSV for a spreadsheet when asked; `export` writes views as PlantUML (ArchiMate notation) or Mermaid; `render --heatmap` colours any view by a property |
 | Govern | `ea-standards-base`, `ea-dispensation`, `ea-adr`, `ea-compliance`, `ea-service` | `validate-gov` — expiry and SLA are enforced, not filed |
 | Maintain | `ea-health`, `ea-change-triage`, `ea-board`, `ea-context` | `kpi`, `debt`, `staleness`, `conformance`, `correspondences`, `roadmap`, `delta`, `context`, `impact`; `kpi --snapshot` commits the KPIs as a dated record and `trend` names what regressed; `diff` says what a plateau changes or what changed since a commit; `query` answers the questions no report was written for |
 | Serve | `ea-context` | `serve` — the approved model as a read-only MCP server, registered by the plugin: the reports as tools, the architecture description and context packs as resources, nothing that writes |
@@ -206,7 +207,7 @@ the product used to be the untested half. `eval/harness/` now runs the skills ag
 golden set with an API key — a blind scratch repository, the pipeline the prose describes,
 three runs per case because the spread is the honest part — and scores the result; a second
 harness checks that the governance skills produce records satisfying their own rules. Seven
-of the 26 skills are measured that way -- three scored against gold, four checked by
+of the 28 skills are measured that way -- three scored against gold, four checked by
 contract -- and [the coverage page](docs/SKILL-COVERAGE.md) says exactly which, including
 the one nothing mechanical covers. A real host is measured as well (`claude plugin eval`,
 `evals/`). The first baseline paid for the harness the same day by exposing three prose
@@ -421,7 +422,7 @@ oracle/          vendored, hash-pinned rule data + NOTICE.md
 references/      the open reference-model library adopters copy from (public domain /
                  public law only -- licensed models live in the adopter's repository)
 schema/          JSON Schemas -- all generated, never hand-edited
-skills/          the 26 agent skills (this is the product)
+skills/          the 28 agent skills (this is the product)
 .claude-plugin/  plugin and marketplace manifests -- the repository root is the plugin
 bin/             `easkills`, on the Bash tool's PATH while the plugin is enabled
 action.yml       the composite action an architecture repository's own CI uses
@@ -443,8 +444,9 @@ docs/            GETTING-STARTED, CLI reference, RULES catalogue, BLUEPRINT (des
 | Document | What it covers |
 |---|---|
 | [Getting started](docs/GETTING-STARTED.md) | Tutorial: from a raw interview to a validated, documented architecture |
+| [Multi-host setup](docs/MULTI-HOST.md) | Using `ea-skills` from Claude Code, Antigravity, Cursor, Codex, Gemini CLI, Copilot and native Windows |
 | [CLI reference](docs/CLI.md) | Every command, flag and exit-code contract |
-| [Rule catalogue](docs/RULES.md) | All 170 validation rules with severities and rationale |
+| [Rule catalogue](docs/RULES.md) | All 177 validation rules with severities and rationale |
 | [Blueprint](docs/BLUEPRINT.md) | The research-verified design: decisions, evidence, per-phase log |
 | [Golden set](eval/golden/README.md) | How pipeline quality is measured |
 | [Skill coverage](docs/SKILL-COVERAGE.md) | Which instrument measures which skill — including where nothing does |

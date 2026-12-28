@@ -1,11 +1,11 @@
-# ea-skills is used from a clone: `python -m easkills <command>`.
+# ea-skills is used from a clone (`pip install -e .` puts `easkills` on PATH for any
+# shell or agent host; `python -m easkills <command>` works identically).
 #
 # The oracle (`oracle/`) and the generated schemas (`schema/`) are repository data that
 # live outside the package directory by design -- they are hash-pinned, reviewed content
-# that the whole gate story depends on. A wheel would therefore ship a package that
-# cannot validate anything, so this project is deliberately not published, has no
-# console-script entry point and no PyPI long description. The metadata below exists for
-# dependency resolution and editable installs (`pip install -e .`), nothing more.
+# that the whole gate story depends on. A standalone wheel is deliberately not published
+# to PyPI; the metadata below supports dependency resolution and editable installs
+# (`pip install -e .`), including the `easkills` console entry point for multi-host use.
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ea-skills"
-version = "0.23.3"
+version = "0.24.0"
 description = "The enterprise-architecture lifecycle as agent skills over a deterministic core: unstructured input to validated ArchiMate 3.2, generated views, ISO 42010 documentation and living governance, in git."
 requires-python = ">=3.11"
 license = "MIT"
@@ -25,6 +25,9 @@ dependencies = ["pyyaml>=6.0", "jsonschema>=4.20", "lxml>=5.0"]
 dev = ["pytest>=8.0"]
 # `intake-doc` only (PDF, DOCX, PPTX, XLSX); imported lazily, never by a gate.
 intake = ["pypdf>=5.0", "python-docx>=1.1", "python-pptx>=1.0", "openpyxl>=3.1"]
+
+[project.scripts]
+easkills = "easkills.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/dithiothreitol/ea-skills"

@@ -194,19 +194,24 @@ def _fact_spans(register: facts_mod.Register) -> dict[str, list[tuple[str, int, 
         for provenance in fact.provenance:
             if not provenance.file or not provenance.quote:
                 continue
-            if provenance.file not in cache:
-                path = (facts_root / provenance.file).resolve()
-                cache[provenance.file] = (
+            path, _problem = dsl.resolve_provenance_file(register.root, facts_root, provenance.file)
+            if path is None:
+                continue
+            try:
+                file_key = path.relative_to(facts_root).as_posix()
+            except ValueError:
+                file_key = path.relative_to(register.root.resolve()).as_posix()
+            if file_key not in cache:
+                cache[file_key] = (
                     _normalize(path.read_text(encoding="utf-8", errors="replace"))
                     if path.is_file()
                     else ""
                 )
-            text = cache[provenance.file]
-            start = text.find(_normalize(provenance.quote))
+            text = cache[file_key]
+            quote_norm = _normalize(provenance.quote)
+            start = text.find(quote_norm) if quote_norm else -1
             if start >= 0:
-                spans.setdefault(fact.id, []).append(
-                    (provenance.file, start, start + len(_normalize(provenance.quote)))
-                )
+                spans.setdefault(fact.id, []).append((file_key, start, start + len(quote_norm)))
     return spans
 
 
@@ -281,7 +286,12 @@ def _score_facts(gold: facts_mod.Register, candidate: facts_mod.Register) -> Cat
             unmatched_candidate=tuple(sorted(available)),
         )
 
-    if not gold_spans or not candidate_spans:
+    # Only fall back to statement-only matching when gold itself has no locatable
+    # spans (e.g. unshared or external sources) or when the candidate has no facts at
+    # all. When gold has verified spans and the candidate wrote facts whose quotes
+    # cannot be located in the sources, scoring them by spans gives 0 rather than
+    # rewarding fabricated provenance with statement similarity.
+    if not gold_spans or not candidate.facts:
         return fallback_similarity()
 
     def side(
@@ -352,9 +362,12 @@ def _score_elements(
     mapping: dict[str, str] = {}
     taken: set[str] = set()
     credit = 0.0
+    remaining: list[dsl.Element] = []
     missed: list[str] = []
     half_gold: list[str] = []
     half_candidate: list[str] = []
+    # Pass 1: exact (type, canonical name) matches first so an earlier gold element
+    # cannot consume a candidate via half-credit that matches a later gold element exactly.
     for gold_element in sorted(gold.elements.values(), key=lambda e: e.id):
         name = _canonical(gold_element.name, classes)
         bucket = [cid for cid in exact.get((gold_element.type, name), []) if cid not in taken]
@@ -362,7 +375,11 @@ def _score_elements(
             mapping[gold_element.id] = bucket[0]
             taken.add(bucket[0])
             credit += 1.0
-            continue
+        else:
+            remaining.append(gold_element)
+    # Pass 2: same layer, different type at half credit among what is left.
+    for gold_element in remaining:
+        name = _canonical(gold_element.name, classes)
         bucket = [
             cid
             for cid in by_name.get((oracle.layer_of(gold_element.type), name), [])

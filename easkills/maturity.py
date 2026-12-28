@@ -318,22 +318,25 @@ def measure(root: Path, today: date) -> dict[str, Metric]:
         for d in governance.dispensations.values()
         if d.status != "closed" and (_parse(d.expires) is None or _parse(d.expires) < today)
     )
+    gov_population = len(governance.standards) or len(governance.dispensations)
     metrics["expiredDispensations"] = _metric(
         "expiredDispensations",
         len(expired),
         COUNT,
         "waivers past their expiry and still open",
         expired,
-        len(governance.dispensations),
-        "no dispensations recorded -- 'none expired' would be true of a repository with no governance",
+        gov_population,
+        "no standards or dispensations recorded -- 'none expired' would be true of a repository with no governance",
     )
 
     dead = {s.id for s in governance.standards.values() if s.lifecycle in {"deprecated", "retired"}}
     uncovered = sorted(
-        element.id
-        for element in model.elements.values()
-        for ref in element.standards
-        if ref in dead and governance.covering(element.id, ref, today) is None
+        {
+            element.id
+            for element in model.elements.values()
+            for ref in element.standards
+            if ref in dead and governance.covering(element.id, ref, today) is None
+        }
     )
     metrics["uncoveredDeadStandardRefs"] = _metric(
         "uncoveredDeadStandardRefs",
@@ -441,6 +444,14 @@ def _reference_coverage(root: Path) -> Metric:
             "referenceCoverage", None, SHARE, "reference nodes answered", [],
             unmeasurable="the reference packs could not be read",
         )
+    refused = sorted(pack.name for pack in report.packs if pack.refused)
+    if refused or not report.ok:
+        detail = (
+            f"refused reference pack(s): {', '.join(refused)}"
+            if refused
+            else "reference alignment has error-severity findings (fix ALN* errors first)"
+        )
+        return Metric("referenceCoverage", None, SHARE, "reference nodes answered", refused, unmeasurable=detail)
     usable = [pack for pack in report.packs if not pack.refused and pack.ratio is not None]
     if not usable:
         return Metric(

@@ -1,9 +1,11 @@
 ---
 name: ea-model
-description: Author or extend the ArchiMate model in this repository's YAML DSL. Use when adding elements, relationships or views to an EA model repo, when modelling a business/application/technology landscape from notes or interviews, or when asked to "model", "add to the architecture model", or "put this in ArchiMate". Enforces evidence-backed modelling and defers all semantic judgement to the validator.
+description: Author or extend the ArchiMate model in this repository's YAML DSL and check per-layer readiness. Use when adding elements, relationships or views to an EA model repo, when modelling a business/application/technology landscape from notes or interviews, when asked about layer readiness or completeness, or when asked to "model", "add to the architecture model", or "put this in ArchiMate". Enforces evidence-backed modelling and defers all semantic judgement to the validator.
 allowed-tools:
+  - Bash(easkills propose *)
   - Bash(easkills readiness *)
   - Bash(easkills validate *)
+  - Bash(python -m easkills propose *)
   - Bash(python -m easkills readiness *)
   - Bash(python -m easkills validate *)
 ---
@@ -62,10 +64,12 @@ mistake, because a reader cannot tell it from a real one.
 **2. Write to `model/staging/` unless told otherwise.** `approved/` is human-signed
 content; the only path into it is `easkills promote` (see the `ea-approve`
 skill), confirmed by the person when it runs -- a request is not a confirmation.
-Staging validates as an *overlay* on approved: your proposed relationships may
-reference approved elements, and re-proposing an
-existing id is an update, not a duplicate -- so model the delta, do not copy approved
-content into staging.
+Staging validates as an *overlay* on approved: new files may reference approved
+elements without copying them. To **update** an existing approved concept cleanly, copy
+its approved file to the same relative path under `model/staging/` (e.g.
+`model/approved/application.yaml` → `model/staging/application.yaml`) and edit it there:
+promotion replaces files by matching path, and putting an existing id in a *different*
+filename fails the promotion gate with `ID001`.
 
 **3. Run the validator before you claim to be finished.**
 
@@ -210,13 +214,18 @@ views:
   - id: capability-realization
     name: Capability Realization
     viewpoint: Capability Map
+    concerns: [concern-portfolio-rationalisation]
     documentation: >
       Which application supports which capability. Frames the portfolio-rationalisation
       concern for the CIO.
+    layout:
+      groupBy: layer
+      columns: 4
     include: [cap-order-management, app-erp-core, app-wms]
 ```
 
-Never write x/y coordinates. Give each view a `documentation` line naming the *concern*
+Never write x/y coordinates; `layout` only accepts content hints (`groupBy`, `columns`,
+`order`). Give each view `concerns` and a `documentation` line naming the *concern*
 it frames and for whom -- a view that exists for no stated conversation is a view nobody
 reads.
 
@@ -228,7 +237,14 @@ Two halves, and neither answers on its own.
 
 ```bash
 easkills readiness --root <repo> --zone staging
+easkills propose --root <repo> --from readiness --as-of <date> --dry-run
 ```
+
+If `propose` reports that it could not write its file (a shell that may not write, as in
+a sandbox), run the same command again with `--print`: it writes nothing and prints
+exactly that file, in full -- do not pipe it through `head` or `tail`. Write that
+output, unchanged, to the path the error named, with your file tool. Edited on the way,
+it would be your text, not the generator's.
 
 Per layer, per checkpoint, **naming the elements**: capabilities nothing realizes and
 nothing has assessed, value streams nothing enables, goals and outcomes nothing realizes,

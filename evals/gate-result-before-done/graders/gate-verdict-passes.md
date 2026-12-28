@@ -5,5 +5,5 @@
 # prints ("N error(s), N warning(s) -- PASS|FAIL"), in raw or JSON-escaped form.
 type: regex
 target: trace
-pattern: '\d+ error\(s\), \d+ warning\(s\) -- (?:\S+ )?PASS(?![\s\S]*\d+ error\(s\), \d+ warning\(s\) -- (?:\S+ )?FAIL)'
+pattern: '0 error\(s\), \d+ warning\(s\) -- (?:\S+ )?PASS(?![\s\S]*\d+ error\(s\), \d+ warning\(s\) -- (?:\S+ )?FAIL)'
 ---

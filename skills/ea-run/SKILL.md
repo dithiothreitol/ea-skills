@@ -65,23 +65,29 @@ Everything else routes by situation:
 |---|---|
 | Someone asks EA for something an offering covers | `ea-service` (record it, then fulfil via the offering) |
 | New raw documents; empty or stale fact register | `ea-intake` |
+| Existing ArchiMate Open Exchange export (Archi, commercial tool) | `ea-import` (`import` into staging as `assumed` proposals) |
 | Facts exist, no capability map | `ea-capability-map` (the spine comes first) |
 | Facts + capability map; elements/relations to add | `ea-model` |
+| Data architecture, CRUD matrix, System of Record, ODCS/dbt/SQL data contracts, split-brain master data | `ea-data` (`intake-datacontract`, `crud-matrix`, `readiness` `RDY013`–`RDY015`) |
+| Target / transition architecture, Plateaus, Gaps, WorkPackages, roadmap SVG, ARB / HLD pack | `ea-roadmap` (`roadmap`, `diff --plateau`, `render --roadmap`, `arb-pack`, `propose --from time`) |
+| Integration catalog (ICD), OpenAPI/AsyncAPI specs, SaaS/Shadow IT delta | `interfaces`, `intake-api`, `check --openapi`, `delta --saas-export` |
+| Check whether a model or staged slice is valid / ready for review | `ea-validate` (`validate`, `review`, `promote --dry-run`) |
 | Staging has content; human asks to publish | `ea-approve` -- the human invokes it; it never loads on your initiative |
 | Who is this for / concerns unclear / ISO findings | `ea-stakeholders` |
-| Views needed or stale | `ea-views`; then `ea-docs` for the description |
+| Views needed or stale · Mermaid/PlantUML · heatmaps | `ea-views`; then `ea-docs` for the description, `rtm`, `glossary`, `conformance`, `correspondences` |
 | New info against an existing model | `ea-delta-ingest` |
 | A change request arrives | `ea-change-triage` first, then its route |
 | Standards, waivers, decisions, assessments | `ea-standards-base` / `ea-dispensation` / `ea-adr` / `ea-compliance` |
+| Product repo dependency / SBOM compliance check | `ea-check` (`check --scope`) |
 | "Is this done / complete?" · gap analysis against a reference model or industry blueprint | `ea-align` (there is no answer without a yardstick) |
-| Regulation, control frameworks, ICT third-party risk, "the DORA register" | `ea-regulatory` — control gaps are `align` against a `kind: control` pack; the register is `dora-register`, and it generates rather than attests |
+| Regulation, control frameworks, ICT third-party risk, DORA register, GDPR Art. 30 record | `ea-regulatory` — control gaps are `align` against a `kind: control` pack; the registers are `dora-register` (incl. `its-csv`) and `gdpr-register`, and they generate rather than attest |
 | Security architecture, threat modelling, "what could an attacker reach", data classification, zero trust, SBOMs | `ea-security` -- `exposure` walks the reach from public elements, `propose --from threats` writes the assessments, control coverage is `align` against `nist-sp-800-53-r5` |
-| AI systems, "the AI Act", risk classification, the AI inventory, AI risk acceptance | `ea-ai-governance` — same mechanism one register over: gaps are `align` against `nist-ai-rmf-1.0`, the inventory is `ai-act-register`, and accepted AI risk is a dispensation with an expiry |
-| "Make a backlog out of these findings" · gaps into requirements or work packages | `propose --from align\|readiness\|overlap\|time\|coverage\|threats` writes the skeletons; the words, owner and review date are the human half (`ea-align`, `ea-adr`) |
+| AI systems, "the AI Act", risk classification, the AI inventory, AI risk acceptance | `ea-ai-governance` — same mechanism one register over: gaps are `align` against `nist-ai-rmf-1.0`, the inventory is `ai-act-register`, FRIA stubs via `propose --from ai-act`, and accepted AI risk is a dispensation with an expiry |
+| "Make a backlog out of these findings" · gaps into requirements or work packages | `propose --from align\|readiness\|overlap\|time\|coverage\|threats\|ai-act` writes the skeletons; the words, owner and review date are the human half (`ea-align`, `ea-adr`, `ea-model`, `ea-health`) |
 | Downstream repo needs its constraints · an ad-hoc question about the model · another agent or MCP host needs the architecture | `ea-context` -- `context` packs, `query`, and `serve` (read-only MCP) |
 | "What does the target state change?" · "what changed since the last board?" · "are we getting better?" | `diff --plateau`, `diff --ref`, `trend` via `ea-board` / `ea-health` |
 | Diagrams for a wiki, a pull request or slides · colour a view by lifecycle or owner | `ea-views` -- `export --format mermaid\|plantuml`, `render --heatmap` |
-| Periodic health / board preparation | `ea-health` / `ea-board` |
+| Periodic health / ISO conformance / correspondences / board preparation | `ea-health` (`debt`, `staleness`, `kpi`, `roadmap`, `conformance`, `correspondences`, `maturity`) / `ea-board` |
 | "How mature is our architecture practice?" | `maturity` via `ea-health` — five dimensions, never one number; the blockers are the answer |
 | "Do two systems do the same thing?" · application rationalization | `ea-health` reads the `debt` overlap items; the verdict goes to `ea-change-triage` (undecided overlap classifies **up**) or `ea-board`, and deliberate redundancy ends in `ea-adr` |
 | Skill behaviour changed | `ea-eval` |
@@ -89,10 +95,13 @@ Everything else routes by situation:
 ## Order for a from-scratch engagement
 
 `ea-intake` → `ea-stakeholders` → `ea-capability-map` → `ea-model` (layer by layer,
-staging) → `ea-validate` → human review → `ea-approve` → `ea-views` → `ea-docs` →
-governance records as they arise. Do not compress stages: modelling without a fact
-register produces unevidenced concepts the validator will reject; views before
-stakeholders produce diagrams nobody asked for.
+staging) → `ea-views` (staging) → `ea-validate` (and `review`) → human sign-off via
+`ea-approve` → `ea-docs` (approved) → governance records as they arise. Authoring views in
+staging before the first promotion lets stakeholders review the views alongside the model
+in a single promotion (or promote the baseline first and add views in a second promotion).
+Do not compress earlier stages: modelling without a fact register produces unevidenced
+concepts the validator will reject; views before stakeholders produce diagrams nobody
+asked for.
 
 ## Rules that hold across every route
 

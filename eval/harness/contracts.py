@@ -415,11 +415,11 @@ def run_contract(client: Any, contract: Contract, model: str, workdir: Path) -> 
             raise ValueError("no parseable file in the reply")
         write_files(root, files)
 
-        while result.repairs < MAX_REPAIRS:
-            gate = list(contract.gate) + ["--root", str(root), "--as-of", TODAY.isoformat()]
+        gate = list(contract.gate) + ["--root", str(root), "--as-of", TODAY.isoformat()]
+        while True:
             checked = easkills(*gate)
             result.gate = checked.returncode
-            if checked.returncode == 0:
+            if checked.returncode == 0 or result.repairs >= MAX_REPAIRS:
                 break
             result.repairs += 1
             reply = session.ask(

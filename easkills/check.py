@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -37,7 +38,7 @@ from .validate import SEVERITY_ERROR, SEVERITY_INFO, SEVERITY_WARNING, Finding
 # may name -- the same list plus `sbom`, for a CycloneDX or SPDX document passed with
 # `--sbom` (an SBOM has no conventional file name worth guessing at).
 MANIFEST_FILES = ("package.json", "pom.xml", "requirements.txt", "pyproject.toml")
-MANIFEST_KINDS = MANIFEST_FILES + ("sbom",)
+MANIFEST_KINDS = MANIFEST_FILES + ("sbom", "datacontract", "openapi")
 
 # Directories that hold *installed* or built code rather than declared dependencies.
 SKIP_DIRS = frozenset(
@@ -138,6 +139,8 @@ def normalize(name: str, manifest: str) -> str:
         return purl_key(name)
     if manifest == "pom.xml":
         return name.strip().lower()
+    if manifest in ("datacontract", "openapi"):
+        return name.strip().lower()
     return name.strip()  # npm names are case-sensitive by convention
 
 
@@ -162,13 +165,17 @@ def _package_json(path: Path, repo: Path) -> tuple[list[Dependency], str]:
 
 def _requirements_txt(path: Path, repo: Path) -> tuple[list[Dependency], str]:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except (UnicodeDecodeError, OSError) as exc:
         return [], str(exc)
     found: list[Dependency] = []
     for line in text.splitlines():
         line = line.split("#", 1)[0].strip()
-        if not line or line.startswith("-"):  # -r includes, -e editables: not declarations
+        if not line or line.startswith(("-", ".", "/")):
+            continue
+        # Skip direct URL / VCS references (e.g. git+https://..., https://...) that are
+        # not PEP 508 `name @ url` declarations, so we never fabricate "git"/"https" deps.
+        if re.match(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]+\+)", line, re.IGNORECASE):
             continue
         match = _REQUIREMENT_RE.match(line)
         if match:
@@ -179,16 +186,23 @@ def _requirements_txt(path: Path, repo: Path) -> tuple[list[Dependency], str]:
 
 
 def _pom_xml(path: Path, repo: Path) -> tuple[list[Dependency], str]:
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
     try:
-        root = etree.parse(str(path)).getroot()
+        root = etree.parse(str(path), parser=parser).getroot()
     except (etree.XMLSyntaxError, OSError) as exc:
         return [], str(exc)
+    if root is None:
+        return [], "empty XML document"
     found: list[Dependency] = []
     # Namespace-agnostic: POMs declare the Maven namespace, generated ones sometimes do not.
     for node in root.iter():
-        if etree.QName(node).localname != "dependency":
+        if not isinstance(node.tag, str) or etree.QName(node).localname != "dependency":
             continue
-        parts = {etree.QName(child).localname: (child.text or "").strip() for child in node}
+        parts = {
+            etree.QName(child).localname: (child.text or "").strip()
+            for child in node
+            if isinstance(child.tag, str)
+        }
         group, artifact = parts.get("groupId", ""), parts.get("artifactId", "")
         if group and artifact:
             found.append(
@@ -201,14 +215,19 @@ def purl_key(value: str) -> str:
     """A package URL without version, qualifiers or subpath, for comparison.
 
     `pkg:npm/pg@8.11.3?arch=x64` and `pkg:npm/pg` name the same package; a `detect:` rule
-    states the latter. A bare name (an SBOM component with no purl) is returned as-is, so a
-    rule naming the package without a purl still has something to match.
+    states the latter. Percent-encoded scopes (`%40scope`) are decoded and PyPI names
+    follow PEP 503 (`[-_.]+` -> `-`). A bare name (an SBOM component with no purl) is
+    returned normalized so a rule naming the package without a purl still matches.
     """
-    text = value.strip().split("#", 1)[0].split("?", 1)[0]
+    text = urllib.parse.unquote(value.strip().split("#", 1)[0].split("?", 1)[0])
     head, _, last = text.rpartition("/")
-    if "@" in last:
+    if "@" in last and not last.startswith("@"):
         last = last.split("@", 1)[0]
-    return (f"{head}/{last}" if head else last).lower()
+    key = (f"{head}/{last}" if head else last).lower()
+    if key.startswith("pkg:pypi/"):
+        pkg = re.sub(r"[-_.]+", "-", key[len("pkg:pypi/") :])
+        return f"pkg:pypi/{pkg}"
+    return key
 
 
 def _pyproject_toml(path: Path, repo: Path) -> tuple[list[Dependency], str]:
@@ -221,8 +240,11 @@ def _pyproject_toml(path: Path, repo: Path) -> tuple[list[Dependency], str]:
     declared: list[str] = []
     project = data.get("project") if isinstance(data.get("project"), dict) else {}
     declared += [d for d in project.get("dependencies") or [] if isinstance(d, str)]
-    for group in (project.get("optional-dependencies") or {}).values():
-        declared += [d for d in group or [] if isinstance(d, str)]
+    opt_deps = project.get("optional-dependencies")
+    if isinstance(opt_deps, dict):
+        for group in opt_deps.values():
+            if isinstance(group, list):
+                declared += [d for d in group if isinstance(d, str)]
     found: list[Dependency] = []
     for spec in declared:
         match = _REQUIREMENT_RE.match(spec.split(";", 1)[0])
@@ -231,15 +253,31 @@ def _pyproject_toml(path: Path, repo: Path) -> tuple[list[Dependency], str]:
     # Poetry keeps dependencies as a table of name -> constraint, outside [project].
     tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
     poetry = tool.get("poetry") if isinstance(tool.get("poetry"), dict) else {}
-    tables = [poetry.get("dependencies") or {}]
-    tables += [(group or {}).get("dependencies") or {} for group in (poetry.get("group") or {}).values()]
+    tables: list[Any] = [poetry.get("dependencies") or {}]
+    poetry_groups = poetry.get("group")
+    if isinstance(poetry_groups, dict):
+        for group in poetry_groups.values():
+            if isinstance(group, dict):
+                tables.append(group.get("dependencies") or {})
     for table in tables:
         if not isinstance(table, dict):
             continue
         for name, constraint in sorted(table.items()):
             if name.lower() == "python":
                 continue
-            version = constraint if isinstance(constraint, str) else str((constraint or {}).get("version", ""))
+            if isinstance(constraint, str):
+                version = constraint
+            elif isinstance(constraint, dict):
+                version = str(constraint.get("version", ""))
+            elif isinstance(constraint, list):
+                parts = [
+                    str(item.get("version", ""))
+                    for item in constraint
+                    if isinstance(item, dict) and item.get("version")
+                ]
+                version = ", ".join(parts)
+            else:
+                version = ""
             found.append(Dependency(str(name), version, "pyproject.toml", _rel(repo, path)))
     return found, ""
 
@@ -284,20 +322,45 @@ def _sbom(path: Path, repo: Path) -> tuple[list[Dependency], str]:
     return [], "not a CycloneDX or SPDX JSON document (no bomFormat, no spdxVersion)"
 
 
+def _datacontract(path: Path, repo: Path) -> tuple[list[Dependency], str]:
+    from . import data_arch
+
+    tokens, problem = data_arch.extract_datacontract_tokens(path)
+    if problem:
+        return [], problem
+    rel = _rel(repo, path)
+    return [Dependency(name, version, "datacontract", rel) for name, version in tokens], ""
+
+
+def _openapi(path: Path, repo: Path) -> tuple[list[Dependency], str]:
+    from . import solution
+
+    tokens, problem = solution.extract_api_tokens(path)
+    if problem:
+        return [], problem
+    rel = _rel(repo, path)
+    return [Dependency(name, version, "openapi", rel) for name, version in tokens], ""
+
+
 _READERS = {
     "package.json": _package_json,
     "pom.xml": _pom_xml,
     "requirements.txt": _requirements_txt,
     "pyproject.toml": _pyproject_toml,
     "sbom": _sbom,
+    "datacontract": _datacontract,
+    "openapi": _openapi,
 }
 
 
 def read_dependencies(
-    repo: Path, sboms: list[Path] | None = None
+    repo: Path,
+    sboms: list[Path] | None = None,
+    datacontracts: list[Path] | None = None,
+    openapis: list[Path] | None = None,
 ) -> tuple[list[Dependency], list[Finding], int]:
-    """Every declared dependency in the repository (and the SBOMs passed), plus findings
-    for what would not read."""
+    """Every declared dependency in the repository (and the SBOMs / data contracts / API specs passed),
+    plus findings for what would not read."""
     dependencies: list[Dependency] = []
     findings: list[Finding] = []
     manifests = 0
@@ -309,11 +372,14 @@ def read_dependencies(
         and not (SKIP_DIRS & set(path.relative_to(repo).parts))
     )
     candidates += [(path, "sbom") for path in sboms or []]
+    candidates += [(path, "datacontract") for path in datacontracts or []]
+    candidates += [(path, "openapi") for path in openapis or []]
     for path, kind in candidates:
         manifests += 1
         if not path.is_file():
+            label = {"sbom": "SBOM", "datacontract": "data contract", "openapi": "API spec"}.get(kind, "manifest")
             findings.append(
-                Finding("CHK000", SEVERITY_ERROR, f"cannot read SBOM: {path} does not exist", file=_rel(repo, path))
+                Finding("CHK000", SEVERITY_ERROR, f"cannot read {label}: {path} does not exist", file=_rel(repo, path))
             )
             continue
         found, problem = _READERS[kind](path, repo)
@@ -333,14 +399,20 @@ def read_dependencies(
 
 
 def check(
-    ea_root: Path, repo: Path, scope: str, today: date | None = None, sboms: list[Path] | None = None
+    ea_root: Path,
+    repo: Path,
+    scope: str,
+    today: date | None = None,
+    sboms: list[Path] | None = None,
+    datacontracts: list[Path] | None = None,
+    openapis: list[Path] | None = None,
 ) -> CheckReport:
     """Check one consuming repository against the standards its EA element claims."""
     today = today or date.today()
     model, _documents, _config = dsl.load(ea_root, "approved")
     governance = govern.load(ea_root)
 
-    dependencies, findings, manifests = read_dependencies(repo, sboms)
+    dependencies, findings, manifests = read_dependencies(repo, sboms, datacontracts, openapis)
     report = CheckReport(ea_root=ea_root, repo=repo, scope=scope)
 
     element = model.elements.get(scope)

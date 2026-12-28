@@ -193,13 +193,15 @@ def test_a_value_keeps_its_colour_across_views(example_root):
 
 
 EXPECTED_TOOLS = {
-    "validate", "kpi", "trend", "staleness", "debt", "roadmap", "readiness", "impact", "exposure",
-    "query", "diff_plateaus", "diff_since", "context", "rtm", "glossary",
+    "validate", "validate_facts", "validate_gov", "align", "conformance", "correspondences",
+    "coverage", "delta", "maturity", "doctor",
+    "kpi", "trend", "staleness", "debt", "roadmap", "readiness", "impact", "exposure",
+    "query", "diff_plateaus", "diff_since", "context", "rtm", "crud_matrix", "interfaces", "arb_pack", "glossary",
     "dora_register", "ai_act_register", "gdpr_register",
 }
 WRITING_COMMANDS = {
-    "promote", "propose", "intake-csv", "intake-doc", "import", "compile", "render", "docs",
-    "gen-schema", "pin-oracle", "pin-reference", "chunk",
+    "promote", "propose", "intake-csv", "intake-doc", "intake-datacontract", "intake-api",
+    "import", "compile", "render", "docs", "gen-schema", "pin-oracle", "pin-reference", "chunk",
 }
 
 
@@ -222,6 +224,7 @@ def test_the_tool_table_is_the_allowlist_and_every_tool_says_it_is_read_only():
 ARGUMENTS = {
     "impact": {"scope": "app-wms"},
     "context": {"scope": "app-wms"},
+    "arb_pack": {"scope": "app-wms"},
     "diff_plateaus": {"from": "plateau-2026-baseline", "to": "plateau-2028-wms-cloud"},
     "diff_since": {"ref": "HEAD"},
     "query": {"types": ["ApplicationComponent"]},

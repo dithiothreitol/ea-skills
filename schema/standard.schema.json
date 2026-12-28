@@ -76,7 +76,9 @@
               "pom.xml",
               "requirements.txt",
               "pyproject.toml",
-              "sbom"
+              "sbom",
+              "datacontract",
+              "openapi"
             ]
           },
           "dependency": {

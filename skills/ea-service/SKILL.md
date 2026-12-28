@@ -6,9 +6,11 @@ allowed-tools:
   - Bash(easkills context *)
   - Bash(easkills kpi *)
   - Bash(easkills staleness *)
+  - Bash(easkills validate-gov *)
   - Bash(python -m easkills context *)
   - Bash(python -m easkills kpi *)
   - Bash(python -m easkills staleness *)
+  - Bash(python -m easkills validate-gov *)
 ---
 
 # The architecture service layer
@@ -76,6 +78,7 @@ status: open               # open | fulfilled | declined
 
 ## What demand buys you
 
+* `easkills validate-gov` -- validates the catalog and demand ledger (`SVC*`, `REQ*`).
 * `easkills kpi` -- the Service line: offerings, open/fulfilled/declined,
   SLA breaches, average fulfilment time. This is the AaaS value evidence.
 * `easkills staleness` -- every element carries its demand count; review

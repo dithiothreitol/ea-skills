@@ -98,7 +98,7 @@ def load_records(root: Path) -> tuple[list[Record], list[Finding]]:
             findings.append(Finding("APR002", SEVERITY_ERROR, f"cannot read the approval record: {exc}", file=rel))
             continue
         data = dsl._normalize_scalars(data) if isinstance(data, dict) else data
-        errors = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path)) if isinstance(data, dict) else []
+        errors = sorted(validator.iter_errors(data), key=lambda e: [str(p) for p in e.absolute_path]) if isinstance(data, dict) else []
         if not isinstance(data, dict) or errors:
             message = errors[0].message if errors else "the top level of an approval record must be a mapping"
             locator = "/".join(str(p) for p in errors[0].absolute_path) if errors else ""

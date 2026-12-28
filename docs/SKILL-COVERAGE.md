@@ -55,10 +55,12 @@ files from ten openly licensed repositories).
 | `ea-service` | path test | service-layer validation and the worked example's service records |
 | `ea-regulatory` | path test | `gdpr-register` on `finco` (clean) and `finco-broken` (every `GDR` code), the ITS worksheets and their README, Polish rendering of every register (`tests/test_gdpr.py`); `dora-register` on `eval/fixtures/finco` (clean, and carrying `REG003` on purpose) and on `eval/fixtures/finco-broken`, where every `REG` code has a provoking element; plus the register's own gap section, asserted field by field |
 | `ea-ai-governance` | path test | `propose --from ai-act` on `aico` (a FRIA skeleton that validates in staging and is skipped by name on a re-run);  `ai-act-register` on `eval/fixtures/aico` (clean, and carrying `AIR003` on purpose) and on `eval/fixtures/aico-broken`, where every `AIR` code has a provoking element; the inventory's own gap section, asserted field by field; and the dual-scope element (`regulatoryScope: ai-act dora`) asserted present in both registers |
-| `ea-board` | path test | the reports it assembles (`kpi`, `staleness`, `conformance`, `debt`), and `trend` and both `diff` modes (`tests/test_time.py`) |
+| `ea-board` | path test | the reports it assembles (`kpi`, `staleness`, `conformance`, `correspondences`, `debt`), and `trend` and both `diff` modes (`tests/test_time.py`) |
 | `ea-health` | path test | the same reports, plus every debt kind — a test pins that each one this skill can print is explained here — and `maturity`, whose thresholds are pinned against the table in `docs/CLI.md` |
 | `ea-delta-ingest` | path test | `delta` — unmodelled entities and unused facts |
 | `ea-security` | path test | `validate` SEC rules on `eval/fixtures/secco` (clean under `--strict`) and on `eval/fixtures/broken`, each beside a negative half that must stay silent; `ALN009` on both; `exposure` and `propose --from threats` on `secco`; SBOM and `pyproject.toml` reading in `check` (`tests/test_security.py`) |
+| `ea-data` | path test | `crud-matrix`, `intake-datacontract` (ODCS/dbt/JSON Schema/SQL DDL), `check --datacontract`, `split-brain-master-data` / `unwritten-data-object` in `debt`, `RDY013`–`RDY015` in `readiness`, and ArchiMate 3.2 `Access@accessType` / `REL004`–`REL006` (`tests/test_phase10a_data_arch.py`) |
+| `ea-roadmap` | path test | `plateauOverrides` in `diff --plateau` and `roadmap`, `render --roadmap` timeline SVG, `arb-pack` HLD packs, ABB→SBB obligation inheritance, APM/TCO rollups, `interfaces` ICD, `intake-api` and `check --openapi` (`tests/test_phase10b_roadmap_apm_api.py`) |
 | `ea-run` | host eval (fourth run) | the host-eval cases `intake-from-sources` and `model-into-staging`, which exercise what only a real host does -- choosing the order. On 2026-11-11 intake passed 3/3 with the plugin and modelling 1/3: in both failing runs the router wrote its state check as one shell loop (`for c in ...; do easkills $c ...; done`), which no pre-approval can match, so the host refused it and the agent stopped -- honestly, but without a model. 0.23.1 told it to run each command as its own call, and modelling passed 3/3 -- and 3/3 again on 0.23.2. A row that names an instrument is not a row that says the skill passes it |
 | `ea-eval` | **manual only** | nothing mechanical. It describes how to use the harnesses; a defect here shows up as somebody drawing the wrong conclusion from a number |
 
@@ -68,7 +70,7 @@ It claims: every command this skill tells you to run is under deterministic test
 committed fixtures, including the sequence and the artifacts. It does **not** claim the
 prose is right. A skill could prescribe the right commands in the wrong order for the wrong
 reason and pass — which is exactly why widening the scored and contract-checked rows is the
-standing direction of travel, and why the two `manual only` rows are printed rather than
+standing direction of travel, and why the remaining `manual only` row is printed rather than
 quietly rounded up.
 
 ## The limits that stay

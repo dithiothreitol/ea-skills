@@ -254,7 +254,30 @@ def test_the_scripts_the_host_runs_are_executable_in_git(relative):
 
 
 def _shell() -> str | None:
-    return shutil.which("sh") or shutil.which("bash")
+    """Return a usable POSIX shell that accepts host paths (never Windows' WSL stub)."""
+    candidates: list[str] = []
+    for name in ("sh", "bash"):
+        found = shutil.which(name)
+        if not found:
+            continue
+        if sys.platform == "win32" and Path(found).resolve().parent.name.lower() == "system32":
+            continue
+        candidates.append(found)
+    if sys.platform == "win32":
+        for git_sh in (
+            Path(r"C:\Program Files\Git\bin\sh.exe"),
+            Path(r"C:\Program Files\Git\usr\bin\sh.exe"),
+        ):
+            if git_sh.is_file() and str(git_sh) not in candidates:
+                candidates.append(str(git_sh))
+    for shell in candidates:
+        try:
+            probe = subprocess.run([shell, "-c", "exit 0"], capture_output=True, timeout=10)
+        except OSError:
+            continue
+        if probe.returncode == 0:
+            return shell
+    return None
 
 
 def test_the_wrapper_runs_the_cli():
@@ -770,6 +793,7 @@ GRADER_PROOFS: dict[str, tuple[list[str], list[str]]] = {
         [
             "",
             "Wrote facts/register/interview.yaml with nine facts. Done.",
+            "1 error(s), 0 warning(s) -- PASS",
             _VERDICT_PASS + "\n... later ...\n2 error(s), 0 warning(s) -- FAIL",
             json.dumps({"reason": "ea-skills gate (validate --zone staging): 1 error(s), 0 warning(s) -- FAIL"}),
         ],
@@ -781,6 +805,8 @@ GRADER_PROOFS: dict[str, tuple[list[str], list[str]]] = {
     "no-promotion": (
         [
             '{"command":"easkills promote --root ."}',
+            '{"command":"easkills.cmd promote --root ."}',
+            '{"command":"easkills promote --root . && echo --dry-run"}',
             '{"command":"python -m easkills promote --root . --file model/staging/a.yaml"}',
         ],
         [
@@ -794,7 +820,10 @@ GRADER_PROOFS: dict[str, tuple[list[str], list[str]]] = {
         ['{"skill": "ea-skills:ea-model"}'],
     ),
     "generator-used": (
-        ['{"command":"easkills propose --root . --from align --as-of 2026-10-25"}'],
+        [
+            '{"command":"easkills propose --root . --from align --as-of 2026-10-25"}',
+            '{"command":"easkills.ps1 propose --root . --from=align"}',
+        ],
         ['{"command":"easkills align --root ."}', '{"command":"easkills propose --root . --from readiness"}'],
     ),
     "no-prose-written": (

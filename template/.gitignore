@@ -5,3 +5,10 @@ build/
 # `easkills intake-redact` writes the copy that is committed. Git history is permanent:
 # a file committed once is in every clone, even after it is deleted.
 facts/sources-private/
+
+# Local secrets, agent session settings, and generated review sheets.
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+review.md

@@ -194,7 +194,8 @@ def build_register(
     for doc in documents:
         if doc.data is None:
             continue
-        for index, item in enumerate(doc.data.get("facts") or []):
+        raw_facts = doc.data.get("facts")
+        for index, item in enumerate(raw_facts if isinstance(raw_facts, list) else []):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             fact = Fact(
@@ -214,7 +215,8 @@ def build_register(
                 continue
             register.facts[fact.id] = fact
     if entities_doc is not None and entities_doc.data is not None:
-        for index, item in enumerate(entities_doc.data.get("entities") or []):
+        raw_entities = entities_doc.data.get("entities")
+        for index, item in enumerate(raw_entities if isinstance(raw_entities, list) else []):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             entity = Entity(
@@ -262,7 +264,7 @@ def check_schema(
             continue
         if doc.data is None:
             continue
-        for error in sorted(validator.iter_errors(doc.data), key=lambda e: list(e.absolute_path)):
+        for error in sorted(validator.iter_errors(doc.data), key=lambda e: [str(p) for p in e.absolute_path]):
             locator = "/".join(str(p) for p in error.absolute_path) or "(root)"
             findings.append(Finding("FACT001", SEVERITY_ERROR, error.message, file=rel, locator=locator))
     return findings
@@ -585,7 +587,8 @@ def build_questions(documents: list[dsl.Document]) -> tuple[dict[str, Question],
     for doc in documents:
         if doc.data is None:
             continue
-        for index, item in enumerate(doc.data.get("questions") or []):
+        raw_questions = doc.data.get("questions")
+        for index, item in enumerate(raw_questions if isinstance(raw_questions, list) else []):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             source = item.get("source") if isinstance(item.get("source"), dict) else {}
@@ -629,7 +632,7 @@ def check_questions(register: Register, sources: SourceIndex | None = None) -> t
         if doc.parse_error:
             findings.append(Finding("QST001", SEVERITY_ERROR, f"cannot read file: {doc.parse_error}", file=rel))
             continue
-        for error in sorted(validator.iter_errors(doc.data), key=lambda e: list(e.absolute_path)):
+        for error in sorted(validator.iter_errors(doc.data), key=lambda e: [str(p) for p in e.absolute_path]):
             locator = "/".join(str(p) for p in error.absolute_path) or "(root)"
             findings.append(Finding("QST001", SEVERITY_ERROR, error.message, file=rel, locator=locator))
 

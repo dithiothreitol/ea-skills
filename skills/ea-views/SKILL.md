@@ -1,13 +1,15 @@
 ---
 name: ea-views
-description: Author model views and render them to SVG. Use when asked to create a diagram, view or visualisation of the architecture, when a concern has no view framing it (ISO003), or after model changes that should be reflected in rendered output. Views declare content only; layout and rendering are computed.
+description: Author model views, render them to SVG or property heatmaps, and export them to Mermaid or PlantUML. Use when asked to create a diagram, view, heatmap, Mermaid flowchart, PlantUML ArchiMate diagram or visualisation of the architecture, when a concern has no view framing it (ISO003), or after model changes that should be reflected in rendered output. Views declare content only; layout and rendering are computed.
 allowed-tools:
   - Bash(easkills docs *)
   - Bash(easkills export *)
   - Bash(easkills render *)
+  - Bash(easkills validate *)
   - Bash(python -m easkills docs *)
   - Bash(python -m easkills export *)
   - Bash(python -m easkills render *)
+  - Bash(python -m easkills validate *)
 ---
 
 # Authoring and rendering views
@@ -95,7 +97,7 @@ the view and export again, or the copy starts disagreeing with the model.
 
 ## Checking
 
-`validate` covers views: unknown includes (`REF002`), empty views (`REF003`),
+`easkills validate` covers views: unknown includes (`REF002`), empty views (`REF003`),
 unknown concerns (`ISO001`). Render errors on a view naming missing elements --
 validate first, render second. Report which concerns now have views, which still do
 not, and any element you deliberately left off a view to keep it readable.

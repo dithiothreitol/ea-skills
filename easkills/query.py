@@ -65,6 +65,8 @@ def field_value(element: dsl.Element, key: str) -> str:
         "lastReviewed": element.last_reviewed,
         "layer": oracle.layer_of(element.type) or "",
         "assumed": "true" if element.assumed else "false",
+        "standards": " ".join(element.standards),
+        "appliesTo": " ".join(element.applies_to),
     }
     if key in own:
         return own[key]
@@ -155,7 +157,10 @@ def run(
         row: dict[str, Any] = {"id": element.id, "type": element.type, "name": element.name}
         if reached is not None:
             row.update(reached[element.id])
+        reserved = set(row)
         for key in show or []:
+            if key in reserved:
+                continue
             row[key] = field_value(element, key)
         rows.append(row)
     rows.sort(key=lambda r: (r.get("hop", 0), r["id"]))

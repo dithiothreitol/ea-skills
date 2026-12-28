@@ -101,15 +101,18 @@ def test_a_proposed_decision_is_still_standing(repo):
 
 
 def _eliminate(repo: Path, *element_ids: str) -> None:
-    """Mark elements TIME 'Eliminate' by appending the property to each."""
+    """Mark elements TIME 'Eliminate' without introducing duplicate YAML mapping keys."""
+    import yaml
+
     path = repo / "model" / "approved" / "application.yaml"
-    text = path.read_text(encoding="utf-8")
-    for element_id in element_ids:
-        head, sep, tail = text.partition(f"  - id: {element_id}\n")
-        assert sep, element_id
-        line_end = tail.index("\n    provenance:")
-        text = head + sep + tail[:line_end] + "\n    properties:\n      timeDisposition: Eliminate" + tail[line_end:]
-    path.write_text(text, encoding="utf-8", newline="\n")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    found = set()
+    for element in data.get("elements", []):
+        if element.get("id") in element_ids:
+            element.setdefault("properties", {})["timeDisposition"] = "Eliminate"
+            found.add(element["id"])
+    assert found == set(element_ids), f"missing {set(element_ids) - found}"
+    path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8", newline="\n")
 
 
 def test_one_eliminated_bearer_among_several_is_a_plan_not_a_gap(repo):
@@ -122,18 +125,7 @@ def test_one_eliminated_bearer_among_several_is_a_plan_not_a_gap(repo):
 def test_an_obligation_whose_every_bearer_goes_is_a_violation(repo):
     """The audit trap: the seven-year retention requirement, and nothing left to hold
     the records in."""
-    _eliminate(repo, "app-erp-core")
-    data = repo / "model" / "approved" / "application.yaml"
-    # data-order-record lives in the same file's data section; eliminate it too.
-    text = data.read_text(encoding="utf-8")
-    head, sep, tail = text.partition("  - id: data-order-record\n")
-    assert sep
-    line_end = tail.index("\n    provenance:")
-    data.write_text(
-        head + sep + tail[:line_end] + "\n    properties:\n      timeDisposition: Eliminate" + tail[line_end:],
-        encoding="utf-8",
-        newline="\n",
-    )
+    _eliminate(repo, "app-erp-core", "data-order-record")
     violated = [c for c in _derive(repo) if not c.satisfied]
     assert {c.source for c in violated} == {"req-po-retention"}
     assert {c.target for c in violated} == {"app-erp-core", "data-order-record"}

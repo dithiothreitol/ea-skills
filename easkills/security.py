@@ -63,11 +63,34 @@ REACH: dict[str, tuple[str, str]] = {
 }
 
 
+NON_SECURITY_CATEGORIES = frozenset(
+    {
+        "business",
+        "data",
+        "finance",
+        "financial",
+        "integration",
+        "legal-other",
+        "observability",
+        "operational",
+        "operations",
+        "platform",
+        "retention",
+        "ui",
+    }
+)
+
+
+def _governs_security(element: dsl.Element) -> bool:
+    category = element.properties.get("category", "").strip().lower()
+    return not category or category not in NON_SECURITY_CATEGORIES
+
+
 def obligations(model: dsl.Model) -> dict[str, list[str]]:
     """Element id -> the requirements, constraints and principles that bind it."""
     bound: dict[str, list[str]] = {}
     for element in sorted(model.elements.values(), key=lambda e: e.id):
-        if element.type in OBLIGATION_TYPES:
+        if element.type in OBLIGATION_TYPES and _governs_security(element):
             for target in element.applies_to:
                 bound.setdefault(target, []).append(element.id)
     return bound
@@ -83,16 +106,27 @@ def governed_ids(model: dsl.Model) -> set[str]:
 def effective_classification(model: dsl.Model, element: dsl.Element) -> tuple[str, list[str]]:
     """The highest classification the element holds, and which elements carry it.
 
-    Its own `dataClassification`, and that of every element it `Access`es -- an
-    application holding no classification of its own still holds the restricted record it
-    reads. Returns ("", []) when nothing is classified.
+    Its own `dataClassification`, and that of every element it (or a composed/aggregated
+    sub-element) `Access`es -- an application holding no classification of its own still
+    holds the restricted record it reads. Returns ("", []) when nothing is classified.
     """
+    scope: set[str] = {element.id}
+    queue = deque([element.id])
+    while queue:
+        current = queue.popleft()
+        for rel in model.relationships.values():
+            if rel.type in {"Composition", "Aggregation"} and rel.source == current and rel.target in model.elements:
+                if rel.target not in scope:
+                    scope.add(rel.target)
+                    queue.append(rel.target)
     candidates: list[tuple[str, str]] = []
-    own = element.properties.get("dataClassification", "")
-    if own in CLASSIFICATION_RANK:
-        candidates.append((own, element.id))
+    for member_id in scope:
+        member = model.elements[member_id]
+        own = member.properties.get("dataClassification", "")
+        if own in CLASSIFICATION_RANK:
+            candidates.append((own, member.id))
     for relationship in model.relationships.values():
-        if relationship.type == "Access" and relationship.source == element.id:
+        if relationship.type == "Access" and relationship.source in scope:
             target = model.elements.get(relationship.target)
             level = target.properties.get("dataClassification", "") if target else ""
             if level in CLASSIFICATION_RANK:
@@ -214,6 +248,14 @@ def exposure(root: Path, zone: str = "approved", depth: int | None = None) -> Ex
                 seen[neighbour] = Reached(neighbour, hops + 1, via, current)
                 queue.append(neighbour)
         surface.reached = sorted(seen.values(), key=lambda r: (r.hops, r.id))
+        reached_ids = set(seen)
+        # Collect every trust-boundary crossing between any two reached elements, not only
+        # the single spanning-tree edge BFS happened to record first.
+        surface.boundaries = sorted(
+            rel.id
+            for rel in crossings(model)
+            if rel.source in reached_ids and rel.target in reached_ids
+        )
         for item in surface.reached:
             element = model.elements[item.id]
             if element.properties.get("dataClassification") in SENSITIVE:
@@ -222,9 +264,7 @@ def exposure(root: Path, zone: str = "approved", depth: int | None = None) -> Ex
                 surface.high.append(item.id)
             if element.properties.get("personalData") in ("personal", "special-category"):
                 surface.personal.append(item.id)
-            if item.via in crossing_ids:
-                surface.boundaries.append(item.via)
-            if item.id not in governed and element.type not in OBLIGATION_TYPES and item.hops:
+            if item.id not in governed and element.type not in OBLIGATION_TYPES:
                 surface.ungoverned.append(item.id)
         report.surfaces.append(surface)
     return report

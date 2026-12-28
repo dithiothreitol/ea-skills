@@ -65,8 +65,13 @@ class TabularReport:
 
 
 def _decode(raw: bytes) -> tuple[str, str]:
-    """(text, encoding). UTF-8 with BOM first: it is what Excel writes."""
-    for encoding in ("utf-8-sig", "utf-8", "cp1252"):
+    """(text, encoding). Detect UTF-8 BOM explicitly so plain UTF-8 is not mislabelled utf-8-sig."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        try:
+            return raw.decode("utf-8-sig"), "utf-8-sig"
+        except UnicodeDecodeError:
+            pass
+    for encoding in ("utf-8", "cp1252", "cp1250"):
         try:
             return raw.decode(encoding), encoding
         except UnicodeDecodeError:
@@ -99,10 +104,13 @@ def _pick_delimiter(text: str) -> str:
         return best[1]
     # No delimiter divides the file evenly. Fall back to the one giving the widest
     # header, and let the ragged-row report say what did not line up.
-    widest = max(
-        CANDIDATE_DELIMITERS,
-        key=lambda d: len(next(iter(csv.reader(io.StringIO(text), delimiter=d)), [])),
-    )
+    def _header_width(delimiter: str) -> int:
+        try:
+            return len(next(iter(csv.reader(io.StringIO(text), delimiter=delimiter)), []))
+        except csv.Error:
+            return 0
+
+    widest = max(CANDIDATE_DELIMITERS, key=_header_width)
     return widest
 
 
@@ -112,7 +120,14 @@ def _cell(value: str) -> str:
 
 
 def build_markdown(text: str, report: TabularReport) -> str:
-    rows = [row for row in csv.reader(io.StringIO(text), delimiter=report.delimiter) if any(cell.strip() for cell in row)]
+    try:
+        rows = [
+            row
+            for row in csv.reader(io.StringIO(text), delimiter=report.delimiter)
+            if any(cell.strip() for cell in row)
+        ]
+    except csv.Error as exc:
+        raise TabularError(f"{report.source} could not be parsed as CSV: {exc}") from exc
     if not rows:
         raise TabularError(f"{report.source} has no rows")
     header = [_cell(cell) or f"column{index + 1}" for index, cell in enumerate(rows[0])]

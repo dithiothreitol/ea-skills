@@ -41,19 +41,29 @@ from jsonschema import Draft202012Validator
 from . import (
     __version__,
     airegister,
+    alignment,
     analyst,
     contextpack,
+    correspond,
+    data_arch,
     diff as diff_mod,
     docgen,
     dora,
     dsl,
+    facts as facts_mod,
     gdpr,
+    govern,
     i18n,
     impact,
+    intake as intake_mod,
+    maturity as maturity_mod,
+    oracle,
     query as query_mod,
     readiness,
     reports,
+    scaffold,
     security,
+    solution as solution_mod,
     timeline,
     validate,
 )
@@ -62,6 +72,8 @@ SERVER_NAME = "ea-skills"
 # Newest first: an unsupported request is answered with the first entry, as the
 # lifecycle specification asks.
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+MAX_LINE_BYTES = 1_048_576
+RESOURCES_PAGE_SIZE = 200
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -85,12 +97,16 @@ INSTRUCTIONS = (
 # They are answers the caller should read, so they become tool errors, not protocol errors.
 DOMAIN_ERRORS: tuple[type[BaseException], ...] = (
     airegister.AiActError,
+    alignment.AlignmentError,
     contextpack.ContextError,
+    data_arch.DataContractError,
     diff_mod.DiffError,
     dora.DoraError,
     gdpr.GdprError,
     impact.ImpactError,
+    oracle.OracleError,
     query_mod.QueryError,
+    solution_mod.SolutionError,
     timeline.TimelineError,
     ValueError,
 )
@@ -216,8 +232,82 @@ def _glossary(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
     return analyst.render_glossary(data), data.as_dict()
 
 
+def _validate_facts(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    report = facts_mod.validate_facts(root)
+    return report.render(), report.as_dict()
+
+
+def _validate_gov(root: Path, arguments: dict[str, Any]) -> tuple[str, Any]:
+    report = govern.validate_governance(root, today=_as_of(arguments))
+    return report.render(), report.as_dict()
+
+
+def _align(root: Path, arguments: dict[str, Any]) -> tuple[str, Any]:
+    refs = arguments.get("references") or None
+    report = alignment.align(root, references=refs, zone="approved")
+    return report.render(), report.as_dict()
+
+
+def _correspondences(root: Path, arguments: dict[str, Any]) -> tuple[str, Any]:
+    data = reports.correspondences(root, today=_as_of(arguments))
+    return reports.render_correspondences(data), data
+
+
+def _coverage(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    report = intake_mod.coverage(root)
+    return report.render(), report.as_dict()
+
+
+def _delta(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    data = reports.delta(root)
+    return reports.render_delta(data), data
+
+
+def _maturity(root: Path, arguments: dict[str, Any]) -> tuple[str, Any]:
+    report = maturity_mod.assess(root, today=_as_of(arguments))
+    return report.render(), report.as_dict()
+
+
+def _crud_matrix(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    matrix = data_arch.crud_matrix(root, zone="approved")
+    return data_arch.render_crud_matrix(matrix), matrix.as_dict()
+
+
+def _interfaces(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    report = solution_mod.interfaces(root, zone="approved")
+    return solution_mod.render_interfaces(report), report.as_dict()
+
+
+def _arb_pack(root: Path, arguments: dict[str, Any]) -> tuple[str, Any]:
+    pack = solution_mod.arb_pack(
+        root,
+        scope=arguments["scope"],
+        zone="approved",
+        today=_as_of(arguments),
+        lang=arguments.get("lang", i18n.DEFAULT),
+    )
+    return pack.markdown, pack.data
+
+
+def _doctor(root: Path, _arguments: dict[str, Any]) -> tuple[str, Any]:
+    checks = scaffold.doctor(root)
+    lines = [f"  {c.status:<4}  {c.name:<15} {c.detail}" for c in checks]
+    data = {"checks": [{"name": c.name, "status": c.status, "detail": c.detail} for c in checks]}
+    return "\n".join(lines), data
+
+
 TOOLS: tuple[Tool, ...] = (
     Tool("validate", "Run the model gate over the approved zone: every finding with its rule code.", {}, _validate),
+    Tool("validate_facts", "Run the fact-register and clarification-question evidence gate.", {}, _validate_facts),
+    Tool("validate_gov", "Run the governance gate over standards, decisions, dispensations, assessments and services.", AS_OF, _validate_gov),
+    Tool("align", "Measure approved-model coverage against reference architectures under reference/.",
+         {"references": {"type": "array", "items": {"type": "string"}, "description": "Optional list of reference pack names."}}, _align),
+    Tool("conformance", "ISO/IEC/IEEE 42010:2022 Clause 6 conformance checklist.", AS_OF, _report(reports.conformance, reports.render_conformance)),
+    Tool("correspondences", "ISO 42010 §6.9 correspondences crossing between the model, governance log and fact register.", AS_OF, _correspondences),
+    Tool("coverage", "Substantive source statements no fact cites yet, with line numbers.", {}, _coverage),
+    Tool("delta", "Entities with no model counterpart and facts no model concept cites.", {}, _delta),
+    Tool("maturity", "Level 1-5 per dimension across Evidence, Governance, Documentation, Coverage and Operations.", AS_OF, _maturity),
+    Tool("doctor", "Environment and repository health check (Python, dependencies, oracle pins, seal, toolingVersion).", {}, _doctor),
     Tool("kpi", "Model-quality and portfolio metrics on a date.", AS_OF, _report(reports.kpi, reports.render_kpi)),
     Tool("trend", "The KPI series the repository has committed, and what regressed since the previous snapshot.",
          {"last": {"type": "integer", "minimum": 1, "description": "Show only the last N snapshots."}}, _trend),
@@ -251,6 +341,9 @@ TOOLS: tuple[Tool, ...] = (
     Tool("context", "The agent context pack for one element or capability: what governs it and what it depends on.",
          {**SCOPE, **AS_OF}, _context, ("scope",)),
     Tool("rtm", "Requirement traceability: what each obligation binds, what realizes it, what evidences it.", {}, _rtm),
+    Tool("crud_matrix", "Data architecture CRUD matrix: Accessor x DataObject access types, Systems of Record, split-brain writers.", {}, _crud_matrix),
+    Tool("interfaces", "Integration Control Document (ICD) catalog: integration edges, owners, patterns, trust crossings and shared-DB smells.", {}, _interfaces),
+    Tool("arb_pack", "Architecture Review Board (ARB / HLD) decision pack for one WorkPackage or element.", {**SCOPE, **AS_OF, **LANG}, _arb_pack, ("scope",)),
     Tool("glossary", "The entity table as a glossary, with the facts and elements behind each term.", {}, _glossary),
     Tool("dora_register", "The DORA Register of Information generated from the model, gaps named.", {**AS_OF, **LANG},
          lambda root, arguments: _register(dora, root, arguments)),
@@ -278,8 +371,14 @@ class Server:
         if "id" not in message:
             return None  # a notification: initialized, cancelled -- nothing to answer
         request_id = message["id"]
-        params = message.get("params") or {}
-        if not isinstance(params, dict):
+        if request_id is None or isinstance(request_id, (bool, list, dict)):
+            return _error(None, INVALID_REQUEST, "request id must be a string or number")
+        raw_params = message.get("params")
+        if raw_params is None:
+            params: dict[str, Any] = {}
+        elif isinstance(raw_params, dict):
+            params = raw_params
+        else:
             return _error(request_id, INVALID_PARAMS, "params must be an object")
         if method == "ping":
             return _result(request_id, {})
@@ -300,6 +399,8 @@ class Server:
             return _result(request_id, handler(params))
         except _ProtocolError as exc:
             return _error(request_id, exc.code, str(exc))
+        except Exception as exc:
+            return _error(request_id, INTERNAL_ERROR, f"internal error in {method}: {type(exc).__name__}: {exc}")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         requested = params.get("protocolVersion")
@@ -311,17 +412,36 @@ class Server:
             "instructions": INSTRUCTIONS,
         }
 
+    def _supports_annotations(self) -> bool:
+        return (self.protocol or PROTOCOL_VERSIONS[0]) >= "2025-03-26"
+
+    def _supports_structured_and_title(self) -> bool:
+        return (self.protocol or PROTOCOL_VERSIONS[0]) >= "2025-06-18"
+
     # ------------------------------------------------------------------- tools
 
     def _tools_list(self, _params: dict[str, Any]) -> dict[str, Any]:
-        return {"tools": [tool.definition() for tool in TOOLS]}
+        defs = []
+        include_annotations = self._supports_annotations()
+        for tool in TOOLS:
+            entry = tool.definition()
+            if not include_annotations:
+                entry.pop("annotations", None)
+            defs.append(entry)
+        return {"tools": defs}
 
     def _tools_call(self, params: dict[str, Any]) -> dict[str, Any]:
         name = params.get("name")
         tool = TOOL_INDEX.get(name) if isinstance(name, str) else None
         if tool is None:
             raise _ProtocolError(INVALID_PARAMS, f"unknown tool: {name}")
-        arguments = params.get("arguments") or {}
+        raw_arguments = params.get("arguments")
+        if raw_arguments is None:
+            arguments: dict[str, Any] = {}
+        elif isinstance(raw_arguments, dict):
+            arguments = raw_arguments
+        else:
+            return _tool_error(f"invalid arguments for {name}: arguments must be an object")
         problems = sorted(
             Draft202012Validator(tool.definition()["inputSchema"]).iter_errors(arguments), key=lambda e: e.message
         )
@@ -334,50 +454,65 @@ class Server:
         except Exception as exc:  # a report crashing is a bug, but never a dead session
             return _tool_error(f"internal error in {name}: {type(exc).__name__}: {exc}")
         result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": False}
-        if isinstance(structured, dict):
+        if isinstance(structured, dict) and self._supports_structured_and_title():
             result["structuredContent"] = structured
         return result
 
     # --------------------------------------------------------------- resources
 
-    def _resources_list(self, _params: dict[str, Any]) -> dict[str, Any]:
+    def _resources_list(self, params: dict[str, Any]) -> dict[str, Any]:
         model, _documents, _config = _quietly(lambda: dsl.load(self.root, "approved"))
-        resources = [
-            {
-                "uri": DESCRIPTION_URI,
-                "name": "architecture-description",
-                "title": "Architecture description",
-                "description": "The ISO 42010-shaped architecture description, generated from the approved model.",
-                "mimeType": "text/markdown",
-            }
-        ]
+        include_title = self._supports_structured_and_title()
+        desc_entry: dict[str, Any] = {
+            "uri": DESCRIPTION_URI,
+            "name": "architecture-description",
+            "description": "The ISO 42010-shaped architecture description, generated from the approved model.",
+            "mimeType": "text/markdown",
+        }
+        if include_title:
+            desc_entry["title"] = "Architecture description"
+        resources = [desc_entry]
         for element in sorted(model.elements.values(), key=lambda e: e.id):
             if element.type in CONTEXT_TYPES:
-                resources.append(
-                    {
-                        "uri": CONTEXT_PREFIX + element.id,
-                        "name": f"context-{element.id}",
-                        "title": f"Context pack: {element.name}",
-                        "mimeType": "text/markdown",
-                    }
-                )
-        return {"resources": resources}
-
-    def _templates_list(self, _params: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "resourceTemplates": [
-                {
-                    "uriTemplate": CONTEXT_PREFIX + "{id}",
-                    "name": "context-pack",
-                    "title": "Context pack for any approved element",
+                entry: dict[str, Any] = {
+                    "uri": CONTEXT_PREFIX + element.id,
+                    "name": f"context-{element.id}",
                     "mimeType": "text/markdown",
                 }
-            ]
+                if include_title:
+                    entry["title"] = f"Context pack: {element.name}"
+                resources.append(entry)
+        cursor_raw = params.get("cursor")
+        offset = 0
+        if cursor_raw is not None:
+            try:
+                offset = int(cursor_raw)
+                if offset < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise _ProtocolError(INVALID_PARAMS, f"invalid cursor: {cursor_raw!r}") from None
+        page = resources[offset : offset + RESOURCES_PAGE_SIZE]
+        response: dict[str, Any] = {"resources": page}
+        if offset + RESOURCES_PAGE_SIZE < len(resources):
+            response["nextCursor"] = str(offset + RESOURCES_PAGE_SIZE)
+        return response
+
+    def _templates_list(self, _params: dict[str, Any]) -> dict[str, Any]:
+        template: dict[str, Any] = {
+            "uriTemplate": CONTEXT_PREFIX + "{id}",
+            "name": "context-pack",
+            "mimeType": "text/markdown",
         }
+        if self._supports_structured_and_title():
+            template["title"] = "Context pack for any approved element"
+        return {"resourceTemplates": [template]}
 
     def _resources_read(self, params: dict[str, Any]) -> dict[str, Any]:
         uri = params.get("uri")
         if uri == DESCRIPTION_URI:
+            failed = oracle.failed_checksums()
+            if failed:
+                raise _ProtocolError(INTERNAL_ERROR, "ORACLE001: vendored oracle checksum pins failed")
             model, _documents, _config = _quietly(lambda: dsl.load(self.root, "approved"))
             text = _quietly(lambda: docgen.build_markdown(model))
         elif isinstance(uri, str) and uri.startswith(CONTEXT_PREFIX):
@@ -427,7 +562,18 @@ def serve(root: Path, stdin: BinaryIO | None = None, stdout: BinaryIO | None = N
         sink.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
         sink.flush()
 
-    for raw in source:
+    while True:
+        raw = source.readline(MAX_LINE_BYTES + 1)
+        if not raw:
+            break
+        if len(raw) > MAX_LINE_BYTES and not raw.endswith(b"\n"):
+            # Drain remainder of oversized line so the stream stays aligned.
+            while True:
+                chunk = source.readline(MAX_LINE_BYTES)
+                if not chunk or chunk.endswith(b"\n"):
+                    break
+            send(_error(None, INVALID_REQUEST, f"message exceeds {MAX_LINE_BYTES} byte limit"))
+            continue
         line = raw.strip()
         if not line:
             continue
@@ -443,5 +589,5 @@ def serve(root: Path, stdin: BinaryIO | None = None, stdout: BinaryIO | None = N
 
 
 def default_root() -> Path:
-    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    project = os.environ.get("EASKILLS_ROOT") or os.environ.get("CLAUDE_PROJECT_DIR")
     return Path(project) if project else Path.cwd()

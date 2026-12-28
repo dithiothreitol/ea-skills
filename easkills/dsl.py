@@ -13,6 +13,7 @@ Design notes (see docs/BLUEPRINT.md, AD-01/AD-03/AD-04):
 from __future__ import annotations
 
 import datetime as _datetime
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,23 +35,53 @@ YAML_ERRORS = (yaml.YAMLError, ValueError, TypeError)
 # same ``ValueError`` on an impossible unquoted date -- at a fraction of the parse time
 # (10.8 of 69.7 seconds of a 3000-element ``validate`` was the pure-Python parser).
 # tests/test_scale.py holds the two to identical documents on every committed fixture.
-_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+def _make_unique_loader(base: type) -> type:
+    """Reject duplicate mapping keys instead of silently keeping the last one."""
+
+    class _UniqueLoader(base):  # type: ignore[valid-type, misc]
+        pass
+
+    def _construct_mapping(loader: Any, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        mapping: dict[Any, Any] = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            try:
+                already = key in mapping
+            except TypeError:
+                already = False
+            if already:
+                raise yaml.constructor.ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"found duplicate key {key!r}",
+                    key_node.start_mark,
+                )
+            mapping[key] = loader.construct_object(value_node, deep=deep)
+        return mapping
+
+    _UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
+    return _UniqueLoader
+
+
+_PY_UNIQUE_LOADER = _make_unique_loader(yaml.SafeLoader)
+_YAML_LOADER = _make_unique_loader(yaml.CSafeLoader) if hasattr(yaml, "CSafeLoader") else _PY_UNIQUE_LOADER
 
 
 def load_yaml(text: str) -> Any:
-    """Parse repository YAML: safe types only, never code. Raises one of ``YAML_ERRORS``.
+    """Parse repository YAML: safe types only, never code, no duplicate mapping keys.
 
-    A file that fails to parse is parsed again by the pure-Python loader, which raises the
-    error that reaches the report. The two word their errors differently -- libyaml drops
-    the snippet and caret that show *where* -- and a gate's output must not depend on how
-    PyYAML was built on the machine that ran it. Errors are rare; the second parse is free.
+    Raises one of ``YAML_ERRORS``. A file that fails to parse is parsed again by the
+    pure-Python loader, which raises the error that reaches the report. The two word
+    their errors differently -- libyaml drops the snippet and caret that show *where* --
+    and a gate's output must not depend on how PyYAML was built on the machine that ran
+    it. Errors are rare; the second parse is free.
     """
     try:
         return yaml.load(text, Loader=_YAML_LOADER)  # noqa: S506 -- a SafeLoader, C or Python
     except YAML_ERRORS:
-        if _YAML_LOADER is yaml.SafeLoader:
+        if _YAML_LOADER is _PY_UNIQUE_LOADER:
             raise
-        return yaml.load(text, Loader=yaml.SafeLoader)  # noqa: S506 -- the reference loader
+        return yaml.load(text, Loader=_PY_UNIQUE_LOADER)  # noqa: S506 -- the reference loader
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "name": "Enterprise Architecture Model",
@@ -102,12 +133,19 @@ class Element(Concept):
     # SIB references: standards this element claims to follow. Validated by STD001-004
     # against standards/ lifecycle states and open dispensations.
     standards: list[str] = field(default_factory=list)
+    # Optional per-element property overrides on a Plateau (Phase 10B):
+    # element_id -> {property_name: value_in_this_plateau}.
+    plateau_overrides: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass
 class Relationship(Concept):
     source: str = ""
     target: str = ""
+    # ArchiMate 3.2 relationship attributes (Open Exchange XSD §RelationshipType):
+    access_type: str = ""  # on Access: Access | Read | Write | ReadWrite
+    modifier: str = ""  # on Influence: +, ++, -, --, ...
+    is_directed: bool | None = None  # on Association: true | false
 
 
 @dataclass
@@ -179,16 +217,28 @@ class Model:
         return (self.root / str(self.config.get("factsRoot", "."))).resolve()
 
 
-def load_config(root: Path) -> dict[str, Any]:
+def load_config_checked(root: Path) -> tuple[dict[str, Any], str]:
+    """Load ``ea.config.yaml`` merged with defaults, plus any read/parse/shape error."""
     config = dict(DEFAULT_CONFIG)
     path = root / CONFIG_FILENAME
-    if path.exists():
-        try:
-            loaded = load_yaml(path.read_text(encoding="utf-8")) or {}
-        except YAML_ERRORS:
-            return config  # an unreadable config falls back to defaults; the gate reports it
-        if isinstance(loaded, dict):
-            config.update(loaded)
+    if not path.exists():
+        return config, ""
+    if not path.is_file():
+        return config, f"{CONFIG_FILENAME} exists but is not a regular file"
+    try:
+        loaded = load_yaml(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, *YAML_ERRORS) as exc:
+        return config, f"cannot read {CONFIG_FILENAME}: {exc}"
+    if loaded is None:
+        return config, ""
+    if not isinstance(loaded, dict):
+        return config, f"top level of {CONFIG_FILENAME} must be a mapping"
+    config.update(loaded)
+    return config, ""
+
+
+def load_config(root: Path) -> dict[str, Any]:
+    config, _error = load_config_checked(root)
     return config
 
 
@@ -210,10 +260,14 @@ def config_number(
     raw = config.get(key, default)
     if isinstance(raw, bool):  # bool is an int subclass; a flag here is a mistake
         return default, f"{key}: expected a number, got the boolean {raw!r}"
+    if isinstance(raw, float) and not math.isfinite(raw):
+        return default, f"{key}: expected a finite number, got {raw!r}"
     try:
         value = type(default)(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default, f"{key}: expected a number, got {raw!r}"
+    if isinstance(value, float) and not math.isfinite(value):
+        return default, f"{key}: expected a finite number, got {raw!r}"
     if minimum is not None and value < minimum:
         return default, f"{key}: {value} is below the usable minimum {minimum}"
     if maximum is not None and value > maximum:
@@ -230,7 +284,12 @@ def resolve_provenance_file(root: Path, facts_root: Path, reference: str) -> tup
     nobody reviews -- which, in CI on untrusted content, also probes the runner's
     filesystem. Reported as PROV008 / FACT008 instead of being read.
     """
-    candidate = (facts_root / reference).resolve()
+    if "\x00" in reference:
+        return None, "contains an embedded null byte"
+    try:
+        candidate = (facts_root / reference).resolve()
+    except (OSError, ValueError) as exc:
+        return None, f"cannot resolve provenance path: {exc}"
     if not candidate.is_relative_to(root.resolve()):
         return None, f"resolves outside the repository: {candidate}"
     return candidate, ""
@@ -324,65 +383,79 @@ def _common_kwargs(item: dict[str, Any], path: Path, locator: str) -> dict[str, 
     }
 
 
+def _as_list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _id_list(value: Any) -> list[str]:
+    return [str(x) for x in _as_list(value) if isinstance(x, (str, int)) and not isinstance(x, bool)]
+
+
 def build_model(root: Path, zone: str, documents: list[Document], config: dict[str, Any]) -> Model:
     """Assemble a Model best-effort; malformed items are skipped (validator reports them)."""
     model = Model(root=root, zone=zone, config=config)
     for doc in documents:
         if doc.data is None:
             continue
-        for index, item in enumerate(doc.data.get("elements") or []):
+        for index, item in enumerate(_as_list(doc.data.get("elements"))):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             locator = f"elements[{index}]"
-            applies_raw = item.get("appliesTo") or []
-            standards_raw = item.get("standards") or []
+            raw_overrides = item.get("plateauOverrides")
+            overrides: dict[str, dict[str, str]] = {}
+            if isinstance(raw_overrides, dict):
+                for target_id, props in raw_overrides.items():
+                    if isinstance(props, dict):
+                        overrides[str(target_id)] = {str(k): str(v) for k, v in props.items() if v is not None}
             element = Element(
                 **_common_kwargs(item, doc.path, locator),
-                applies_to=[str(x) for x in applies_raw if isinstance(x, (str, int))],
-                standards=[str(x) for x in standards_raw if isinstance(x, (str, int))],
+                applies_to=_id_list(item.get("appliesTo")),
+                standards=_id_list(item.get("standards")),
+                plateau_overrides=overrides,
             )
             _register(model, model.elements, element.id, element, doc.path)
-        for index, item in enumerate(doc.data.get("relationships") or []):
+        for index, item in enumerate(_as_list(doc.data.get("relationships"))):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             locator = f"relationships[{index}]"
+            raw_directed = item.get("isDirected")
             relationship = Relationship(
                 **_common_kwargs(item, doc.path, locator),
                 source=str(item.get("source", "")),
                 target=str(item.get("target", "")),
+                access_type=str(item.get("accessType", "") or ""),
+                modifier=str(item.get("modifier", "") or ""),
+                is_directed=raw_directed if isinstance(raw_directed, bool) else None,
             )
             _register(model, model.relationships, relationship.id, relationship, doc.path)
-        for index, item in enumerate(doc.data.get("views") or []):
+        for index, item in enumerate(_as_list(doc.data.get("views"))):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
-            include = item.get("include") or []
-            concerns = item.get("concerns") or []
             view = View(
                 id=str(item.get("id", "")),
                 name=str(item.get("name", "") or ""),
                 viewpoint=str(item.get("viewpoint", "") or ""),
                 documentation=str(item.get("documentation", "") or ""),
-                include=[str(x) for x in include if isinstance(x, (str, int))],
-                concerns=[str(x) for x in concerns if isinstance(x, (str, int))],
+                include=_id_list(item.get("include")),
+                concerns=_id_list(item.get("concerns")),
                 layout=dict(item["layout"]) if isinstance(item.get("layout"), dict) else {},
                 source_path=doc.path,
                 locator=f"views[{index}]",
             )
             _register(model, model.views, view.id, view, doc.path)
-        for index, item in enumerate(doc.data.get("stakeholders") or []):
+        for index, item in enumerate(_as_list(doc.data.get("stakeholders"))):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
-            concerns = item.get("concerns") or []
             stakeholder = Stakeholder(
                 id=str(item.get("id", "")),
                 name=str(item.get("name", "") or ""),
                 description=str(item.get("description", "") or ""),
-                concerns=[str(x) for x in concerns if isinstance(x, (str, int))],
+                concerns=_id_list(item.get("concerns")),
                 source_path=doc.path,
                 locator=f"stakeholders[{index}]",
             )
             _register(model, model.stakeholders, stakeholder.id, stakeholder, doc.path)
-        for index, item in enumerate(doc.data.get("concerns") or []):
+        for index, item in enumerate(_as_list(doc.data.get("concerns"))):
             if not isinstance(item, dict) or not item.get("id"):
                 continue
             concern = Concern(
@@ -447,20 +520,26 @@ def load_merged(
     root: Path,
     staging_paths: list[Path] | None = None,
     zone_label: str = "staging",
+    *,
+    strict_files: bool = False,
 ) -> tuple[Model, list[Document], dict[str, Any]]:
     """Load ``staging`` overlaid on ``approved``: staging is a proposed *delta*.
 
     A staging concept with the same id as an approved one replaces it (an update
-    proposal); a staging relationship may reference approved elements. Duplicates
-    *within* a zone are still errors. ``staging_paths`` restricts the overlay to
-    selected staging files, which is what partial promotion simulates.
+    proposal) while drafting; a staging relationship may reference approved elements.
+    Duplicates *within* a zone are still errors. ``staging_paths`` restricts the overlay
+    to selected staging files, which is what partial promotion simulates.
 
     **File shadowing.** Promotion moves ``model/staging/x.yaml`` onto
     ``model/approved/x.yaml``, replacing it whole. So a staging file with the same
     zone-relative path as an approved one shadows it here: the approved file is left
-    out of the merge, because after the move its content no longer exists. Without
-    this, the gate validated a *union* of both files -- content the move then deleted --
-    and could pass a promotion that left the approved zone dangling.
+    out of the merge, because after the move its content no longer exists.
+
+    With ``strict_files=True`` (used by the promotion gate), the surviving approved files
+    and selected staging files are assembled as one flat zone -- matching exactly what
+    ``model/approved/`` will hold after the move. Re-using an approved id in a *different*
+    filename therefore surfaces as ``ID001`` before anything moves, rather than sealing a
+    duplicate into the approved zone.
     """
     config = load_config(root)
     approved_docs = load_documents(root, "approved")
@@ -471,6 +550,11 @@ def load_merged(
 
     shadowed = shadowed_approved_files(root, [d.path for d in staging_docs])
     approved_docs = [d for d in approved_docs if d.path.resolve() not in shadowed]
+
+    if strict_files:
+        combined = approved_docs + staging_docs
+        model = build_model(root, zone_label, combined, config)
+        return model, combined, config
 
     model = build_model(root, zone_label, approved_docs, config)
     overlay = build_model(root, zone_label, staging_docs, config)

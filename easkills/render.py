@@ -109,7 +109,9 @@ def _points(points: list[tuple[float, float]], dy: float) -> str:
     return " ".join(f"{x:.1f},{y + dy:.1f}" for x, y in points)
 
 
-def render_view(model: dsl.Model, view: dsl.View, heatmap: str | None = None) -> str:
+def render_view(
+    model: dsl.Model, view: dsl.View, heatmap: str | None = None, interactive: bool = False
+) -> str:
     plan = layout.compute(model, view)
     title_height = 34
     width = plan.width
@@ -177,8 +179,9 @@ def render_view(model: dsl.Model, view: dsl.View, heatmap: str | None = None) ->
                     for offset, line in zip((20, 33), name_lines)
                 )
                 type_y = y + 48
+        group_open = f"<g class='ea-node' data-element-id='{escape(element.id)}'>" if interactive else "<g>"
         lines.append(
-            f"<g><rect x='{x}' y='{y}' width='{box.w}' height='{box.h}' "
+            f"{group_open}<rect x='{x}' y='{y}' width='{box.w}' height='{box.h}' "
             f"rx='3' fill='{fill}' stroke='#777777'{dash}/>"
             f"<title>{escape(tooltip)}</title>"
             f"{name_svg}"
@@ -247,8 +250,12 @@ def render_all(
     # load_zone, not load: 'staging' is the overlay, so a delta renders against the
     # approved model it proposes to change instead of reporting "no views".
     model, _documents, _config = dsl.load_zone(root, zone)
+    if heatmap is not None:
+        if not heatmap or "/" in heatmap or "\\" in heatmap or ".." in heatmap or "\x00" in heatmap:
+            raise RenderError(f"invalid --heatmap property name {heatmap!r}: must be a single filename-safe key")
     target_dir = out_dir or (root / "docs" / "views")
     target_dir.mkdir(parents=True, exist_ok=True)
+    target_resolved = target_dir.resolve()
     result = RenderResult(out_dir=target_dir)
     for view_id in sorted(model.views):
         view = model.views[view_id]
@@ -258,7 +265,157 @@ def render_all(
                 f"view '{view.id}' includes unknown element(s) {missing}; validate before rendering"
             )
         name = f"{view.id}.heatmap-{heatmap}.svg" if heatmap else f"{view.id}.svg"
-        path = target_dir / name
+        path = (target_dir / name).resolve()
+        if not path.is_relative_to(target_resolved):
+            raise RenderError(f"refusing to write heatmap outside {target_dir}: {name!r}")
         path.write_text(render_view(model, view, heatmap), encoding="utf-8", newline="\n")
         result.views.append((view.id, path))
     return result
+
+
+def render_roadmap_svg(model: dsl.Model) -> str:
+    """Deterministic timeline SVG of Implementation & Migration Plateaus, Gaps and WorkPackages."""
+    plateaus = sorted(
+        (e for e in model.elements.values() if e.type == "Plateau"),
+        key=lambda p: (p.properties.get("plateauDate", "") == "", p.properties.get("plateauDate", "9999"), p.id),
+    )
+    gaps = sorted((e for e in model.elements.values() if e.type == "Gap"), key=lambda g: g.id)
+    work_packages = sorted(
+        (e for e in model.elements.values() if e.type in {"WorkPackage", "Deliverable"}),
+        key=lambda w: w.id,
+    )
+    membership: dict[str, list[str]] = {p.id: [] for p in plateaus}
+    for rel in sorted(model.relationships.values(), key=lambda r: r.id):
+        if rel.source in membership and rel.type in {"Aggregation", "Composition"} and rel.target in model.elements:
+            membership[rel.source].append(rel.target)
+    for pid in membership:
+        membership[pid] = sorted(set(membership[pid]))
+
+    scheduled = {m for members in membership.values() for m in members}
+    unscheduled = [
+        e
+        for e in sorted(model.elements.values(), key=lambda e: e.id)
+        if e.properties.get("timeDisposition") in {"Migrate", "Eliminate"} and e.id not in scheduled
+    ]
+
+    col_w = 240
+    col_gap = 40
+    margin = 24
+    header_h = 56
+    card_h = 34
+    max_members = max((len(membership[p.id]) for p in plateaus), default=0)
+    plateau_h = max(120, 62 + max_members * (card_h + 8) + 16)
+    cols = max(1, len(plateaus))
+    width = margin * 2 + cols * col_w + max(0, cols - 1) * col_gap
+    gaps_y = header_h + plateau_h + 24
+    gaps_h = 54 if gaps else 0
+    wp_y = gaps_y + (gaps_h + 20 if gaps else 0)
+    wp_h = (52 + ((len(work_packages) + cols - 1) // cols) * 40) if work_packages else 0
+    unsched_y = wp_y + (wp_h + 20 if work_packages else 0)
+    unsched_h = 52 if unscheduled else 0
+    height = unsched_y + unsched_h + margin
+
+    lines = [
+        f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>",
+        f"<rect width='{width}' height='{height}' fill='#FFFFFF'/>",
+        f"<text x='{margin}' y='28' {FONT} font-size='16' font-weight='bold' fill='#111111'>"
+        f"{escape(model.name)} — Architecture Roadmap</text>",
+        f"<text x='{margin}' y='45' {FONT} font-size='11' fill='#555555'>"
+        f"{len(plateaus)} plateau(s), {len(gaps)} gap(s), {len(work_packages)} work package(s)/deliverable(s)</text>",
+    ]
+
+    if not plateaus:
+        lines.append(
+            f"<text x='{margin}' y='{header_h + 40}' {FONT} font-size='12' fill='#666666'>"
+            "No Plateau elements recorded yet.</text>"
+        )
+    else:
+        for idx, plateau in enumerate(plateaus):
+            x = margin + idx * (col_w + col_gap)
+            y = header_h
+            pdate = plateau.properties.get("plateauDate", "undated")
+            lines.append(
+                f"<g><rect x='{x}' y='{y}' width='{col_w}' height='{plateau_h}' rx='6' "
+                f"fill='#FFF4F4' stroke='#B85C5C' stroke-width='1.5'/>"
+                f"<rect x='{x}' y='{y}' width='{col_w}' height='44' rx='6' fill='#FFE0E0' stroke='#B85C5C' stroke-width='1'/>"
+                f"<text x='{x + 10}' y='{y + 18}' {FONT} font-size='11' font-weight='bold' fill='#7A2222'>{escape(pdate)}</text>"
+                f"<text x='{x + 10}' y='{y + 35}' {FONT} font-size='12' font-weight='bold' fill='#111111'>"
+                f"{escape(_truncate(plateau.name, 28))}</text></g>"
+            )
+            if idx + 1 < len(plateaus):
+                ax1 = x + col_w
+                ax2 = x + col_w + col_gap
+                ay = y + 22
+                lines.append(
+                    f"<line x1='{ax1}' y1='{ay}' x2='{ax2 - 6}' y2='{ay}' stroke='#7A2222' stroke-width='2'/>"
+                    f"<polygon points='{ax2},{ay} {ax2 - 8},{ay - 4} {ax2 - 8},{ay + 4}' fill='#7A2222'/>"
+                )
+            for m_idx, member_id in enumerate(membership[plateau.id]):
+                member = model.elements[member_id]
+                my = y + 54 + m_idx * (card_h + 8)
+                fill = LAYER_FILL.get(oracle.layer_of(member.type), "#EEEEEE")
+                ov = plateau.plateau_overrides.get(member_id)
+                ov_badge = f" [{', '.join(f'{k}={v}' for k, v in sorted(ov.items()))}]" if ov else ""
+                lines.append(
+                    f"<g><rect x='{x + 10}' y='{my}' width='{col_w - 20}' height='{card_h}' rx='4' "
+                    f"fill='{fill}' stroke='#666666' stroke-width='1'/>"
+                    f"<text x='{x + 16}' y='{my + 14}' {FONT} font-size='11' font-weight='bold' fill='#111111'>"
+                    f"{escape(_truncate(member.name, 26))}</text>"
+                    f"<text x='{x + 16}' y='{my + 28}' {FONT} font-size='9' fill='#444444'>"
+                    f"{escape(_truncate(member.type + ov_badge, 34))}</text></g>"
+                )
+
+    if gaps:
+        lines.append(
+            f"<text x='{margin}' y='{gaps_y + 14}' {FONT} font-size='12' font-weight='bold' fill='#7A2222'>Gaps</text>"
+        )
+        gx = margin
+        for gap in gaps:
+            label = _truncate(gap.name, 28)
+            gw = max(140, len(label) * 7 + 20)
+            lines.append(
+                f"<g><rect x='{gx}' y='{gaps_y + 22}' width='{gw}' height='26' rx='4' "
+                f"fill='#FFF0D4' stroke='#B87822' stroke-width='1' stroke-dasharray='4,2'/>"
+                f"<text x='{gx + 10}' y='{gaps_y + 39}' {FONT} font-size='11' fill='#5A3A00'>{escape(label)}</text></g>"
+            )
+            gx += gw + 12
+
+    if work_packages:
+        lines.append(
+            f"<text x='{margin}' y='{wp_y + 14}' {FONT} font-size='12' font-weight='bold' fill='#224466'>"
+            "Work Packages &amp; Deliverables</text>"
+        )
+        for idx, wp in enumerate(work_packages):
+            row_i, col_i = divmod(idx, cols)
+            wx = margin + col_i * (col_w + col_gap)
+            wy = wp_y + 24 + row_i * 40
+            lines.append(
+                f"<g><rect x='{wx}' y='{wy}' width='{col_w}' height='32' rx='4' "
+                f"fill='#E8F1FA' stroke='#3A6699' stroke-width='1'/>"
+                f"<text x='{wx + 10}' y='{wy + 20}' {FONT} font-size='11' fill='#112233'>"
+                f"{escape(_truncate(wp.name, 28))}</text></g>"
+            )
+
+    if unscheduled:
+        summary = ", ".join(f"{e.name} ({e.properties.get('timeDisposition')})" for e in unscheduled)
+        lines.append(
+            f"<g><rect x='{margin}' y='{unsched_y}' width='{width - margin * 2}' height='38' rx='4' "
+            f"fill='#FFF8DC' stroke='#C49A00' stroke-width='1'/>"
+            f"<text x='{margin + 10}' y='{unsched_y + 15}' {FONT} font-size='10' font-weight='bold' fill='#7A5C00'>"
+            "Decided (Migrate/Eliminate) but unscheduled in any plateau:</text>"
+            f"<text x='{margin + 10}' y='{unsched_y + 30}' {FONT} font-size='10' fill='#333333'>"
+            f"{escape(_truncate(summary, 110))}</text></g>"
+        )
+
+    lines.append("</svg>")
+    return "\n".join(lines) + "\n"
+
+
+def render_roadmap(root: Path, zone: str = "approved", out_dir: Path | None = None) -> Path:
+    """Render the Implementation & Migration roadmap timeline to ``<out_dir>/roadmap.svg``."""
+    model, _documents, _config = dsl.load_zone(root, zone)
+    target_dir = out_dir or (root / "docs" / "views")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    path = (target_dir / "roadmap.svg").resolve()
+    path.write_text(render_roadmap_svg(model), encoding="utf-8", newline="\n")
+    return path

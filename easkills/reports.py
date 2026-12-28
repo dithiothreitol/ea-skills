@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+import re
 from typing import Any
 
 from . import correspond, cost, dsl, facts as facts_mod, genschema, govern, ui
@@ -239,6 +240,47 @@ def kpi(root: Path, today: date | None = None) -> dict[str, Any]:
             "oldestOpenDays": ages[-1] if ages else None,
             "unaddressed": sorted(q.id for q in open_questions if not q.addressed_to),
         }
+    # Present only when at least one element declares annualRunCost (Phase 10B).
+    from . import solution
+
+    tco = solution.tco_summary(model, today=today)
+    if tco is not None:
+        data["tco"] = tco
+
+    # Present only when at least one Goal or Outcome tracks OKR targets (Phase 10C).
+    okr_items: list[dict[str, Any]] = []
+    for el in sorted(model.elements.values(), key=lambda e: e.id):
+        if el.type not in {"Goal", "Outcome"}:
+            continue
+        t_val = el.properties.get("targetValue", "")
+        c_val = el.properties.get("currentValue", "")
+        t_date = el.properties.get("targetDate", "")
+        if not (t_val or c_val or t_date):
+            continue
+        overdue = False
+        if t_date:
+            try:
+                overdue = datetime.strptime(t_date, "%Y-%m-%d").date() < today
+            except ValueError:
+                overdue = False
+        okr_items.append(
+            {
+                "id": el.id,
+                "type": el.type,
+                "name": el.name,
+                "targetValue": t_val,
+                "currentValue": c_val,
+                "kpiUnit": el.properties.get("kpiUnit", ""),
+                "targetDate": t_date,
+                "overdue": overdue,
+            }
+        )
+    if okr_items:
+        data["okrs"] = {
+            "total": len(okr_items),
+            "overdue": sum(1 for item in okr_items if item["overdue"]),
+            "items": okr_items,
+        }
     return data
 
 
@@ -290,6 +332,18 @@ def render_kpi(data: dict[str, Any]) -> str:
             + f", {questions['answered']} answered, {questions['withdrawn']} withdrawn; "
             f"open with nobody to ask: {listed(questions['unaddressed'], ui.yellow)}"
         )
+    tco = data.get("tco")
+    if tco:
+        lines.append(
+            f"{label('TCO')} {tco['totalAnnualRunCost']:,.2f} {tco['currency']}/yr "
+            f"({tco['pricedElements']} priced, {len(tco['unpricedApplications'])} unpriced app(s); "
+            f"overlap: {tco['overlappingApplicationsCost']:,.2f} {tco['currency']}/yr)"
+        )
+    okrs = data.get("okrs")
+    if okrs:
+        lines.append(
+            f"{label('OKRs')} {okrs['total']} tracked ({okrs['overdue']} overdue)"
+        )
     return "\n".join(lines)
 
 
@@ -303,6 +357,7 @@ HUB_DEGREE = 10
 # missing from the CLI reference or from `ea-health`, which is where the honest response
 # to each one is written down.
 DEBT_KINDS = (
+    "apm-disposition-mismatch",
     "dead-standard-reference",
     "duplicate-name",
     "duplicate-service",
@@ -310,8 +365,11 @@ DEBT_KINDS = (
     "isolated-element",
     "overlapping-applications",
     "rationalization-candidate",
+    "shared-database-integration",
+    "split-brain-master-data",
     "stale-content",
     "unsupported-capability",
+    "unwritten-data-object",
 )
 
 # The three overlap queries: the kinds that carry structured extras beyond
@@ -537,7 +595,9 @@ def debt(root: Path, today: date | None = None) -> dict[str, Any]:
             )
 
     realized = {
-        r.target for r in model.relationships.values() if r.type == "Realization" and r.target in model.elements
+        r.target
+        for r in model.relationships.values()
+        if r.type in {"Realization", "Assignment"} and r.source in model.elements and r.target in model.elements
     }
     for capability in sorted(model.elements.values(), key=lambda e: e.id):
         if capability.type == "Capability" and capability.id not in realized:
@@ -545,7 +605,7 @@ def debt(root: Path, today: date | None = None) -> dict[str, Any]:
 
     seen_names: dict[tuple[str, str], str] = {}
     for element in sorted(model.elements.values(), key=lambda e: e.id):
-        key = (element.type, element.name.casefold())
+        key = (element.type, _normalize(element.name))
         if key in seen_names:
             add("duplicate-name", element.id, f"same name as '{seen_names[key]}' ({element.type} '{element.name}')")
         else:
@@ -557,9 +617,63 @@ def debt(root: Path, today: date | None = None) -> dict[str, Any]:
     items.extend(_overlap_items(model))
     items.extend(_duplicate_service_items(model))
 
+    # Data architecture smells (Phase 10A): split-brain master data and unwritten objects.
+    from . import data_arch
+
+    crud = data_arch.crud_matrix(root, zone="approved")
+    for data_item in crud.data_objects:
+        if data_item.split_brain:
+            add(
+                "split-brain-master-data",
+                data_item.id,
+                f"'{data_item.name}' is written by multiple applications ({', '.join(data_item.writers)}) "
+                "with no declared systemOfRecord",
+            )
+        if data_item.unwritten:
+            add(
+                "unwritten-data-object",
+                data_item.id,
+                f"'{data_item.name}' has typed read access ({', '.join(data_item.readers)}) "
+                "but no element writes to it",
+            )
+
+    # APM consistency & shared-database integration smells (Phase 10B).
+    from . import solution
+
+    for app in sorted(model.elements.values(), key=lambda e: e.id):
+        if app.type != "ApplicationComponent":
+            continue
+        p = app.properties
+        disp = p.get("timeDisposition", "")
+        life = p.get("lifecycle", "")
+        ffit = p.get("functionalFit", "")
+        tfit = p.get("technicalFit", "")
+        if disp == "Invest" and ffit == "poor" and tfit == "poor":
+            add(
+                "apm-disposition-mismatch",
+                app.id,
+                f"'{app.name}' is marked Invest while both functionalFit and technicalFit are poor",
+            )
+        elif disp == "Eliminate" and ffit == "excellent" and tfit in {"good", "excellent"}:
+            add(
+                "apm-disposition-mismatch",
+                app.id,
+                f"'{app.name}' is marked Eliminate while rated functionalFit={ffit}, technicalFit={tfit}",
+            )
+        elif life == "end-of-life" and disp in {"Invest", "Tolerate"}:
+            add(
+                "apm-disposition-mismatch",
+                app.id,
+                f"'{app.name}' is lifecycle end-of-life while timeDisposition is '{disp}'",
+            )
+
+    icd = solution._interfaces_from_model(root, "approved", model)
+    for shared in icd.shared_db:
+        add("shared-database-integration", shared["id"], shared["detail"])
+
     stale_data = staleness(root, today)
     for row in stale_data["rows"]:
-        if row["state"] in {"stale", "unreviewed"}:
+        if row["state"] in {"stale", "unreviewed", "invalid-date"}:
             add("stale-content", row["id"], f"state: {row['state']}, last reviewed {row['reviewed'] or 'never'}")
 
     dead = {s.id: s.lifecycle for s in governance.standards.values() if s.lifecycle in {"deprecated", "retired"}}
@@ -637,7 +751,11 @@ def plateau_membership(model: dsl.Model) -> dict[str, list[str]]:
     plateau_ids = {e.id for e in model.elements.values() if e.type == "Plateau"}
     membership: dict[str, list[str]] = {}
     for relationship in model.relationships.values():
-        if relationship.source in plateau_ids and relationship.type in PLATEAU_MEMBERSHIP:
+        if (
+            relationship.source in plateau_ids
+            and relationship.type in PLATEAU_MEMBERSHIP
+            and relationship.target in model.elements
+        ):
             membership.setdefault(relationship.source, []).append(relationship.target)
     return membership
 
@@ -660,15 +778,16 @@ def roadmap(root: Path, today: date | None = None) -> dict[str, Any]:
             reached: date | None = datetime.strptime(raw, "%Y-%m-%d").date() if raw else None
         except ValueError:
             reached = None  # PLAT003 reports it; the report shows the raw value
-        rows.append(
-            {
-                "id": plateau.id,
-                "name": plateau.name,
-                "date": raw,
-                "state": "unscheduled" if reached is None else ("reached" if reached < today else "planned"),
-                "includes": sorted(set(membership.get(plateau.id, []))),
-            }
-        )
+        row_entry: dict[str, Any] = {
+            "id": plateau.id,
+            "name": plateau.name,
+            "date": raw,
+            "state": "unscheduled" if reached is None else ("reached" if reached < today else "planned"),
+            "includes": sorted(set(membership.get(plateau.id, []))),
+        }
+        if plateau.plateau_overrides:
+            row_entry["overrides"] = plateau.plateau_overrides
+        rows.append(row_entry)
     # Undated plateaus sort last: they have no place in the sequence, which is the
     # finding PLAT001 makes, and inventing one here would hide it.
     rows.sort(key=lambda r: (r["date"] == "", r["date"], r["id"]))
@@ -829,7 +948,11 @@ def _clause_6_8(root: Path, assumed: list[Any]) -> tuple[str, str]:
             "does not exist -- generate it with 'python -m easkills docs'",
         )
     text = description.read_text(encoding="utf-8", errors="replace")
-    missing = sorted(c.id for c in assumed if c.id not in text and (c.name or c.id) not in text)
+
+    def _named(token: str) -> bool:
+        return bool(re.search(rf"(?<![A-Za-z0-9_-]){re.escape(token)}(?![A-Za-z0-9_-])", text))
+
+    missing = sorted(c.id for c in assumed if not _named(c.id) and not (c.name and _named(c.name)))
     if missing:
         return (
             "fail",
@@ -889,10 +1012,12 @@ def _clause_6_10(root: Path, governance: govern.Governance) -> tuple[str, str]:
             "generate it with 'python -m easkills docs'",
         )
     text = description.read_text(encoding="utf-8", errors="replace")
-    # An empty title must not match everything: `"" in text` is always true, which
-    # would turn a nameless decision into a recorded one.
+
+    def _named(token: str) -> bool:
+        return bool(re.search(rf"(?<![A-Za-z0-9_-]){re.escape(token)}(?![A-Za-z0-9_-])", text))
+
     missing = sorted(
-        d.id for d in standing if d.id not in text and not (d.title and d.title in text)
+        d.id for d in standing if not _named(d.id) and not (d.title and _named(d.title))
     )
     if missing:
         return "fail", f"{total}, but the architecture description does not record: {', '.join(missing)}"
@@ -988,9 +1113,11 @@ def render_conformance(data: dict[str, Any]) -> str:
 # ------------------------------------------------------------------------------ delta
 
 
-def delta(root: Path) -> dict[str, Any]:
+def delta(root: Path, *, saas_export: Path | None = None) -> dict[str, Any]:
     """What the fact register knows that the approved model does not (and vice versa):
-    the mechanical input for continuous ingestion."""
+    the mechanical input for continuous ingestion. When ``saas_export`` is given, also
+    compares an IdP/SSO or SaaS spend CSV export against approved elements and entity
+    aliases to surface Shadow IT candidates."""
     model, _documents, _config = dsl.load(root, "approved")
     register, _rdocs, _edoc = facts_mod.load(root)
 
@@ -1019,7 +1146,12 @@ def delta(root: Path) -> dict[str, Any]:
         for f in sorted(register.facts.values(), key=lambda f: f.id)
         if f.id not in cited_facts
     ]
-    return {"unmodelledEntities": unmodelled, "unusedFacts": unused_facts}
+    result: dict[str, Any] = {"unmodelledEntities": unmodelled, "unusedFacts": unused_facts}
+    if saas_export is not None:
+        from . import solution as solution_mod
+
+        result["saasShadow"] = solution_mod.saas_shadow_delta(root, saas_export)
+    return result
 
 
 def render_delta(data: dict[str, Any]) -> str:
@@ -1038,6 +1170,19 @@ def render_delta(data: dict[str, Any]) -> str:
         lines.append(f"  {ui.cyan(fact_field)} {ui.dim(row['statement'][:90])}")
     if not data["unusedFacts"]:
         lines.append(ui.dim("  none"))
+    if "saasShadow" in data:
+        shadow = data["saasShadow"]
+        lines.append("")
+        lines.append(
+            ui.bold(
+                f"Shadow IT / unmodelled SaaS candidates ({len(shadow['shadowCandidates'])} "
+                f"of {shadow['observed']} observed in {shadow['columnUsed']}):"
+            )
+        )
+        for name in shadow["shadowCandidates"]:
+            lines.append(f"  {ui.yellow(name)}")
+        if not shadow["shadowCandidates"]:
+            lines.append(ui.dim("  none"))
     lines += [
         "",
         ui.dim(

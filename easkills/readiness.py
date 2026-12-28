@@ -197,12 +197,8 @@ class _Graph:
     associated_types: dict[str, set[str]]  # element id -> types of elements it is linked to
     contained_in: dict[str, set[str]]  # element id -> ids that compose/aggregate it
 
-    def contributes(self, element_id: str) -> bool:
-        """Whether this element, or a whole it is part of, serves or realizes anything.
-
-        Walked upwards and cycle-guarded: `REL002` forbids containment cycles, but a
-        report must not hang on the model it is reporting about.
-        """
+    def ancestors(self, element_id: str) -> set[str]:
+        """This element plus every whole containing it (cycle-guarded)."""
         seen: set[str] = set()
         frontier = [element_id]
         while frontier:
@@ -210,10 +206,19 @@ class _Graph:
             if current in seen:
                 continue
             seen.add(current)
-            if self.served.get(current) or self.realizes.get(current):
-                return True
             frontier.extend(self.contained_in.get(current, ()))
-        return False
+        return seen
+
+    def contributes(self, element_id: str) -> bool:
+        """Whether this element, or a whole it is part of, serves or realizes anything.
+
+        Walked upwards and cycle-guarded: `REL002` forbids containment cycles, but a
+        report must not hang on the model it is reporting about.
+        """
+        return any(
+            self.served.get(member) or self.realizes.get(member)
+            for member in self.ancestors(element_id)
+        )
 
 
 def _graph(model: dsl.Model) -> _Graph:
@@ -369,7 +374,7 @@ def _value_streams(root: Path, model: dsl.Model, graph: _Graph) -> list[Finding]
         for parent in parents:
             children.setdefault(parent, set()).add(child)
 
-    def family(element_id: str) -> set[str]:
+    def ancestors(element_id: str) -> set[str]:
         seen: set[str] = set()
         frontier = [element_id]
         while frontier:
@@ -378,12 +383,22 @@ def _value_streams(root: Path, model: dsl.Model, graph: _Graph) -> list[Finding]
                 continue
             seen.add(current)
             frontier.extend(graph.contained_in.get(current, ()))
+        return seen
+
+    def descendants(element_id: str) -> set[str]:
+        seen: set[str] = set()
+        frontier = [element_id]
+        while frontier:
+            current = frontier.pop()
+            if current in seen:
+                continue
+            seen.add(current)
             frontier.extend(children.get(current, ()))
         return seen
 
     findings: list[Finding] = []
     for stream in streams:
-        if family(stream.id) & enabled:
+        if (ancestors(stream.id) | descendants(stream.id)) & enabled:
             continue
         findings.append(
             _finding(
@@ -416,6 +431,7 @@ def _reference_nodes(root: Path) -> set[str] | None:
         element_id
         for pack in usable
         for mapping in pack.mappings
+        if mapping.ref in pack.nodes and mapping.status in {"covered", "partial"}
         for element_id in mapping.elements
     }
 
@@ -423,7 +439,8 @@ def _reference_nodes(root: Path) -> set[str] | None:
 def _business(root: Path, model: dsl.Model, graph: _Graph) -> list[Finding]:
     findings: list[Finding] = []
     for process in _sorted(model, PROCESS_TYPES):
-        anchors = graph.realizes.get(process.id, set())
+        family = graph.ancestors(process.id)
+        anchors = {target for member in family for target in graph.realizes.get(member, set())}
         anchored = any(
             model.elements[target].type in {"Capability", "BusinessService", "ApplicationService"}
             for target in anchors
@@ -499,6 +516,63 @@ def _application(root: Path, model: dsl.Model, graph: _Graph) -> list[Finding]:
                     service,
                 )
             )
+    # Data architecture checkpoints (Phase 10A): opt-in once the repository uses
+    # BusinessObject / dataClassification / dataSteward (or leaves a DataObject ownerless).
+    data_objects = _sorted(model, {"DataObject"})
+    if data_objects:
+        has_business_objects = any(e.type == "BusinessObject" for e in model.elements.values())
+        has_classification = any(
+            e.properties.get("dataClassification", "").strip() for e in model.elements.values()
+        )
+        has_stewardship = any(
+            d.properties.get("dataSteward", "").strip() for d in data_objects
+        )
+        for data_obj in data_objects:
+            if has_business_objects:
+                realized = {
+                    target
+                    for member in graph.ancestors(data_obj.id)
+                    for target in graph.realizes.get(member, set())
+                }
+                if not any(
+                    model.elements[t].type == "BusinessObject" for t in realized if t in model.elements
+                ):
+                    findings.append(
+                        _finding(
+                            "RDY013",
+                            SEVERITY_WARNING,
+                            f"DataObject '{data_obj.name}' realizes no BusinessObject -- logical data "
+                            "cannot be traced to the conceptual business entity it represents",
+                            root,
+                            data_obj,
+                        )
+                    )
+            if has_classification and not data_obj.properties.get("dataClassification", "").strip():
+                findings.append(
+                    _finding(
+                        "RDY014",
+                        SEVERITY_WARNING,
+                        f"DataObject '{data_obj.name}' carries no dataClassification while other "
+                        "elements in this model are classified -- unclassified data cannot be "
+                        "exposure-assessed or governed under SEC001",
+                        root,
+                        data_obj,
+                    )
+                )
+            if (has_stewardship and not data_obj.properties.get("dataSteward", "").strip()) or (
+                not data_obj.properties.get("dataSteward", "").strip() and not data_obj.owner.strip()
+            ):
+                findings.append(
+                    _finding(
+                        "RDY015",
+                        SEVERITY_WARNING,
+                        f"DataObject '{data_obj.name}' carries no dataSteward"
+                        + (" or owner" if not data_obj.owner.strip() else "")
+                        + " -- master data without a steward drifts silently between systems",
+                        root,
+                        data_obj,
+                    )
+                )
     return findings
 
 

@@ -278,6 +278,55 @@
           }
         }
       }
+    },
+    "tco": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string"
+        },
+        "totalAnnualRunCost": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pricedElements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unpricedApplications": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "overlappingApplicationsCost": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "okrs": {
+      "type": "object",
+      "required": [
+        "total",
+        "overdue"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overdue": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
     }
   }
 }

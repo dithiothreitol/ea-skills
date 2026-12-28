@@ -17,8 +17,10 @@ from . import (
     alignment,
     analyst,
     aoef,
+    bpmn as bpmn_mod,
     check as check_mod,
     contextpack,
+    data_arch,
     docgen,
     documents as documents_mod,
     dora,
@@ -29,12 +31,14 @@ from . import (
     facts as facts_mod,
     gdpr as gdpr_mod,
     genschema,
+    githooks as githooks_mod,
     govern,
     impact as impact_mod,
     importer,
     intake,
     maturity as maturity_mod,
     oracle,
+    portal as portal_mod,
     promote as promote_mod,
     propose as propose_mod,
     query as query_mod,
@@ -48,6 +52,7 @@ from . import (
     score as score_mod,
     security as security_mod,
     serve as serve_mod,
+    solution as solution_mod,
     tabular,
     timeline,
     ui,
@@ -87,12 +92,19 @@ def _oracle_intact() -> bool:
     return False
 
 
+class _InvalidDateError(ValueError):
+    pass
+
+
 def _parse_as_of(value: str | None):
-    from datetime import date, datetime
+    from datetime import datetime
 
     if not value:
         return None
-    return datetime.strptime(value, "%Y-%m-%d").date()
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        raise _InvalidDateError(f"--as-of must be a real date in YYYY-MM-DD form, got {value!r}") from None
 
 
 def _add_common(parser: argparse.ArgumentParser) -> None:
@@ -138,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="compile even if the validator reports errors (not recommended)",
     )
 
-    p_render = sub.add_parser("render", help="render views to deterministic SVG")
+    p_render = sub.add_parser("render", help="render views (or the roadmap timeline) to deterministic SVG")
     _add_common(p_render)
     p_render.add_argument("--out", type=Path, help="output directory (default: <root>/docs/views)")
     p_render.add_argument(
@@ -146,6 +158,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PROPERTY",
         help="colour each view by this property instead of by layer, written beside it as "
         "<view>.heatmap-<property>.svg",
+    )
+    p_render.add_argument(
+        "--roadmap",
+        action="store_true",
+        help="render the Implementation & Migration plateau timeline to <out>/roadmap.svg instead of views",
     )
 
     p_export = sub.add_parser("export", help="write views as PlantUML (ArchiMate notation) or Mermaid text")
@@ -167,6 +184,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="generate even if the validator reports errors (not recommended)",
     )
     _add_lang(p_docs)
+
+    p_portal = sub.add_parser(
+        "portal",
+        help="build a self-contained offline interactive HTML portal (zero-CDN) under build/portal/",
+    )
+    _add_common(p_portal)
+    p_portal.add_argument("--out", type=Path, help="output directory (default: <root>/build/portal)")
+    p_portal.add_argument("--as-of", dest="as_of", help="evaluate reports against this date (YYYY-MM-DD)")
+    p_portal.add_argument("--json", dest="json_out", type=Path, help="also write the build summary as JSON")
+    _add_lang(p_portal)
 
     p_import = sub.add_parser(
         "import", help="import an ArchiMate Open Exchange file into model/staging/ (brownfield adoption)"
@@ -211,6 +238,70 @@ def build_parser() -> argparse.ArgumentParser:
     p_doc.add_argument("--overwrite", action="store_true", help="replace an existing converted document")
     p_doc.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
 
+    p_dc = sub.add_parser(
+        "intake-datacontract",
+        help="convert an ODCS, dbt schema.yml, JSON Schema or SQL DDL contract into a citable source document",
+    )
+    p_dc.add_argument("--root", type=Path, default=Path.cwd(), help="model repository root (default: cwd)")
+    p_dc.add_argument("--file", type=Path, required=True, help="the ODCS, dbt, JSON Schema or .sql file to convert")
+    p_dc.add_argument("--out", type=Path, help="target markdown file (default: <sourcesDir>/<name>.md)")
+    p_dc.add_argument("--overwrite", action="store_true", help="replace an existing converted document")
+    p_dc.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
+
+    p_crud = sub.add_parser(
+        "crud-matrix",
+        help="derive the Accessor x DataObject CRUD matrix, Systems of Record and split-brain writers",
+    )
+    _add_common(p_crud)
+    p_crud.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
+    p_crud.add_argument("--out", type=Path, help="write the matrix as a table (.csv for a spreadsheet, else markdown)")
+
+    p_api = sub.add_parser(
+        "intake-api",
+        help="convert an OpenAPI 3.x / Swagger 2.0 / AsyncAPI specification into a citable source document",
+    )
+    p_api.add_argument("--root", type=Path, default=Path.cwd(), help="model repository root (default: cwd)")
+    p_api.add_argument("--file", type=Path, required=True, help="the OpenAPI or AsyncAPI YAML/JSON file")
+    p_api.add_argument("--out", type=Path, help="target markdown file (default: <sourcesDir>/<name>.md)")
+    p_api.add_argument("--overwrite", action="store_true", help="replace an existing converted document")
+    p_api.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
+
+    p_bpmn = sub.add_parser(
+        "intake-bpmn",
+        help="convert a BPMN 2.0 XML diagram into a citable source document (and optional staging proposal)",
+    )
+    p_bpmn.add_argument("--root", type=Path, default=Path.cwd(), help="model repository root (default: cwd)")
+    p_bpmn.add_argument("--file", type=Path, required=True, help="the BPMN 2.0 .bpmn or .xml file")
+    p_bpmn.add_argument(
+        "--out", type=Path, help="target markdown file (default: <sourcesDir>/<name>.md)"
+    )
+    p_bpmn.add_argument("--overwrite", action="store_true", help="replace an existing converted document or staging file")
+    p_bpmn.add_argument(
+        "--stage",
+        action="store_true",
+        help="also emit a skeletal ArchiMate proposal under model/staging/ citing the generated markdown",
+    )
+    p_bpmn.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
+
+    p_if = sub.add_parser(
+        "interfaces",
+        help="derive the Integration Control Document (ICD) catalog across applications and services",
+    )
+    _add_common(p_if)
+    p_if.add_argument("--json", dest="json_out", type=Path, help="also write the report as JSON")
+    p_if.add_argument("--out", type=Path, help="write the catalog as a table (.csv for a spreadsheet, else markdown)")
+
+    p_arb = sub.add_parser(
+        "arb-pack",
+        help="generate an Architecture Review Board (ARB / HLD) decision pack for a WorkPackage or element",
+    )
+    _add_common(p_arb)
+    p_arb.add_argument("--scope", required=True, help="WorkPackage or element id to prepare the ARB pack for")
+    p_arb.add_argument("--as-of", dest="as_of", help="evaluate governance and impact against this date (YYYY-MM-DD)")
+    p_arb.add_argument("--out", type=Path, help="write the markdown pack to this file instead of stdout")
+    p_arb.add_argument("--json", dest="json_out", type=Path, help="also write the structured data as JSON")
+    _add_lang(p_arb)
+
     p_rtm = sub.add_parser(
         "rtm", help="requirement traceability: what each obligation binds, what meets it, what evidences it"
     )
@@ -244,6 +335,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor.add_argument(
         "--root", type=Path, default=None, help="also check this architecture repository (default: the machine only)"
     )
+
+    p_hooks = sub.add_parser(
+        "install-git-hooks",
+        help="install a host-agnostic git pre-commit hook enforcing the seal and gates on every commit",
+    )
+    p_hooks.add_argument("--root", type=Path, default=Path.cwd(), help="architecture repository root (default: cwd)")
+    p_hooks.add_argument("--force", action="store_true", help="replace an existing non-ea-skills pre-commit hook")
 
     p_review = sub.add_parser(
         "review", help="the review sheet: every staged claim beside its evidence, weakest first"
@@ -313,6 +411,13 @@ def build_parser() -> argparse.ArgumentParser:
                 "--snapshot",
                 action="store_true",
                 help="also commit-ready: write governance-log/metrics/<as-of>.json (requires --as-of)",
+            )
+        if name == "delta":
+            p_report.add_argument(
+                "--saas-export",
+                dest="saas_export",
+                type=Path,
+                help="compare an IdP/SSO or spend CSV export against the approved model to surface Shadow IT",
             )
 
     p_trend = sub.add_parser("trend", help="the KPI series from committed snapshots, and what regressed")
@@ -399,6 +504,20 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         action="append",
         help="a CycloneDX or SPDX JSON document to read as well (repeatable)",
+    )
+    p_check.add_argument(
+        "--datacontract",
+        dest="datacontracts",
+        type=Path,
+        action="append",
+        help="an ODCS, dbt, JSON Schema or SQL DDL data contract to read as well (repeatable)",
+    )
+    p_check.add_argument(
+        "--openapi",
+        dest="openapis",
+        type=Path,
+        action="append",
+        help="an OpenAPI or AsyncAPI specification to read as well (repeatable)",
     )
 
     p_exposure = sub.add_parser(
@@ -620,6 +739,10 @@ def cmd_render(args: argparse.Namespace) -> int:
     if not _oracle_intact():
         return 1
     try:
+        if args.roadmap:
+            path = render_mod.render_roadmap(root, zone=args.zone, out_dir=args.out)
+            print(_ok(f"Rendered roadmap {ui.arrow()} {path}"))
+            return 0
         result = render_mod.render_all(root, zone=args.zone, out_dir=args.out, heatmap=args.heatmap)
     except render_mod.RenderError as exc:
         print(_error(str(exc)))
@@ -647,6 +770,29 @@ def cmd_docs(args: argparse.Namespace) -> int:
         print(_error(str(exc)))
         return 1
     print(_ok(f"Rendered {len(result.views_rendered)} view(s); wrote {ui.bold(str(result.path))}"))
+    return 0
+
+
+def cmd_portal(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    if not _oracle_intact():
+        return 1
+    try:
+        result = portal_mod.build(
+            root,
+            zone=args.zone,
+            out_dir=args.out,
+            today=_parse_as_of(args.as_of),
+            lang=args.lang,
+        )
+    except (portal_mod.PortalError, render_mod.RenderError) as exc:
+        print(_error(str(exc)))
+        return 1
+    rendered = _ok(
+        f"Built offline portal ({result.elements} element(s), {result.views} view(s), "
+        f"{len(result.files)} file(s)) {ui.arrow()} {ui.bold(str(result.out_dir / 'index.html'))}"
+    )
+    _emit_report(args, result.as_dict(), rendered)
     return 0
 
 
@@ -779,6 +925,128 @@ def cmd_intake_doc(args: argparse.Namespace) -> int:
         ),
     ]
     _emit_report(args, report.as_dict(), "\n".join(lines))
+    return 0
+
+
+def cmd_intake_datacontract(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    config = dsl.load_config(root)
+    sources_dir = root / str(config.get("sourcesDir", "facts/sources"))
+    target = args.out or (sources_dir / f"{args.file.stem}.md")
+    try:
+        report = data_arch.intake_datacontract(args.file, target, overwrite=args.overwrite)
+    except data_arch.DataContractError as exc:
+        print(_error(str(exc)))
+        return 1
+    lines = [
+        _ok(
+            f"Converted a {report.kind} data contract ({report.datasets} dataset(s), {report.fields} field(s)) -> "
+            f"{ui.bold(report.target)}"
+        ),
+        ui.dim(f"source: {report.source} (sha256 {report.sha256[:16]})"),
+        "",
+        ui.dim(
+            "Commit the contract next to the converted document: the SHA-256 in the header ties verified "
+            "quotes back to the original bytes. Model DataObjects and Access edges via ea-intake / ea-data."
+        ),
+    ]
+    _emit_report(args, report.as_dict(), "\n".join(lines))
+    return 0
+
+
+def cmd_crud_matrix(args: argparse.Namespace) -> int:
+    matrix = data_arch.crud_matrix(args.root.resolve(), zone=args.zone)
+    _emit_report(args, matrix.as_dict(), data_arch.render_crud_matrix(matrix))
+    if args.out:
+        headers, rows = data_arch.crud_matrix_table(matrix)
+        analyst.write_table(args.out, "Data CRUD matrix", [headers, *rows])
+        print(_ok(f"CRUD matrix written to {args.out}"))
+    return 0
+
+
+def cmd_intake_api(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    config = dsl.load_config(root)
+    sources_dir = root / str(config.get("sourcesDir", "facts/sources"))
+    target = args.out or (sources_dir / f"{args.file.stem}.md")
+    try:
+        report = solution_mod.intake_api(args.file, target, overwrite=args.overwrite)
+    except solution_mod.SolutionError as exc:
+        print(_error(str(exc)))
+        return 1
+    lines = [
+        _ok(
+            f"Converted a {report.kind} {report.spec_version} spec ({report.operations} operation(s)/channel(s)) -> "
+            f"{ui.bold(report.target)}"
+        ),
+        ui.dim(f"source: {report.source} (sha256 {report.sha256[:16]})"),
+    ]
+    _emit_report(args, report.as_dict(), "\n".join(lines))
+    return 0
+
+
+def cmd_intake_bpmn(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    try:
+        report = bpmn_mod.intake_bpmn(
+            root,
+            source=args.file,
+            out=args.out,
+            overwrite=args.overwrite,
+            stage=args.stage,
+        )
+    except bpmn_mod.BpmnError as exc:
+        print(_error(str(exc)))
+        return 1
+    lines = [
+        _ok(
+            f"Converted BPMN 2.0 ({report.processes} process(es), {report.lanes} lane(s), "
+            f"{report.tasks} activity/activities, {report.events} event(s)) -> {ui.bold(report.target)}"
+        ),
+        ui.dim(f"source: {report.source} (sha256 {report.sha256[:16]})"),
+    ]
+    if report.staged_path:
+        lines.append(
+            _ok(
+                f"Staged skeletal proposal ({report.staged_elements} element(s), "
+                f"{report.staged_relationships} relationship(s)) -> {ui.bold(report.staged_path)}"
+            )
+        )
+    _emit_report(args, report.as_dict(), "\n".join(lines))
+    return 0
+
+
+def cmd_interfaces(args: argparse.Namespace) -> int:
+    report = solution_mod.interfaces(args.root.resolve(), zone=args.zone)
+    _emit_report(args, report.as_dict(), solution_mod.render_interfaces(report))
+    if args.out:
+        headers, rows = solution_mod.interfaces_table(report)
+        analyst.write_table(args.out, "Integration catalog (ICD)", [headers, *rows])
+        print(_ok(f"Integration catalog written to {args.out}"))
+    return 0
+
+
+def cmd_arb_pack(args: argparse.Namespace) -> int:
+    try:
+        pack = solution_mod.arb_pack(
+            args.root.resolve(),
+            scope=args.scope,
+            zone=args.zone,
+            today=_parse_as_of(args.as_of),
+            lang=args.lang,
+        )
+    except solution_mod.SolutionError as exc:
+        print(_error(str(exc)))
+        return 1
+    if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(pack.data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(pack.markdown, encoding="utf-8", newline="\n")
+        print(_ok(f"ARB / HLD pack for {ui.bold(pack.scope)} written to {args.out}"))
+    else:
+        print(pack.markdown, end="")
     return 0
 
 
@@ -1068,7 +1336,11 @@ def cmd_correspondences(args: argparse.Namespace) -> int:
 
 
 def cmd_delta(args: argparse.Namespace) -> int:
-    data = reports.delta(args.root.resolve())
+    try:
+        data = reports.delta(args.root.resolve(), saas_export=args.saas_export)
+    except solution_mod.SolutionError as exc:
+        print(_error(str(exc)))
+        return 1
     _emit_report(args, data, reports.render_delta(data))
     return 0
 
@@ -1111,6 +1383,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         scope=args.scope,
         today=_parse_as_of(args.as_of),
         sboms=[path.resolve() for path in args.sboms or []],
+        datacontracts=[path.resolve() for path in args.datacontracts or []],
+        openapis=[path.resolve() for path in args.openapis or []],
     )
     print(report.render())
     if args.json_out:
@@ -1218,7 +1492,9 @@ def cmd_dora_register(args: argparse.Namespace) -> int:
         # filing and says nothing is the worst artifact this command could produce.
         try:
             if args.format == "its-csv":
-                written = dora_its.export(register, args.out, dora_its.provider_leis(args.root.resolve()))
+                written = dora_its.export(
+                    register, args.out, dora_its.provider_leis(args.root.resolve()), lang=args.lang
+                )
                 print(_ok(f"{len(written) - 1} ITS template worksheet(s) and README.md written to {args.out}"))
             else:
                 document = dora.markdown(register, args.lang)
@@ -1410,6 +1686,16 @@ def cmd_pin_reference(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_install_git_hooks(args: argparse.Namespace) -> int:
+    try:
+        hook_path = githooks_mod.install(args.root.resolve(), force=args.force)
+    except githooks_mod.GitHookError as exc:
+        print(_error(str(exc)))
+        return 1
+    print(_ok(f"Installed host-agnostic pre-commit hook at {hook_path}"))
+    return 0
+
+
 def cmd_gen_schema(_args: argparse.Namespace) -> int:
     if not _oracle_intact():
         return 1
@@ -1451,9 +1737,16 @@ HANDLERS = {
     "compile": cmd_compile,
     "render": cmd_render,
     "docs": cmd_docs,
+    "portal": cmd_portal,
     "import": cmd_import,
     "intake-csv": cmd_intake_csv,
     "intake-doc": cmd_intake_doc,
+    "intake-datacontract": cmd_intake_datacontract,
+    "intake-api": cmd_intake_api,
+    "intake-bpmn": cmd_intake_bpmn,
+    "crud-matrix": cmd_crud_matrix,
+    "interfaces": cmd_interfaces,
+    "arb-pack": cmd_arb_pack,
     "rtm": cmd_rtm,
     "glossary": cmd_glossary,
     "promote": cmd_promote,
@@ -1461,6 +1754,7 @@ HANDLERS = {
     "init": cmd_init,
     "intake-redact": cmd_intake_redact,
     "doctor": cmd_doctor,
+    "install-git-hooks": cmd_install_git_hooks,
     "validate-gov": cmd_validate_gov,
     "staleness": cmd_staleness,
     "kpi": cmd_kpi,
@@ -1507,7 +1801,11 @@ def main(argv: list[str] | None = None) -> int:
     if refusal:
         print(_error(refusal))
         return 1
-    return HANDLERS[args.command](args)
+    try:
+        return HANDLERS[args.command](args)
+    except _InvalidDateError as exc:
+        print(_error(str(exc)))
+        return 1
 
 
 # Commands that must run whatever a repository's toolingVersion says: `doctor` reports the
@@ -1532,9 +1830,17 @@ def _tooling_version_refusal(args: argparse.Namespace) -> str:
     from . import __version__
 
     root = getattr(args, "root", None)
-    if args.command in VERSION_EXEMPT or root is None:
+    if args.command in VERSION_EXEMPT:
         return ""
-    required = dsl.load_config(Path(root).resolve()).get("toolingVersion")
+    if root is None:
+        if args.command == "serve":
+            root = serve_mod.find_root(serve_mod.default_root())
+        else:
+            return ""
+    config, config_error = dsl.load_config_checked(Path(root).resolve())
+    if config_error and args.command != "validate":
+        return f"cannot read ea.config.yaml at {Path(root).resolve()}: {config_error}"
+    required = config.get("toolingVersion")
     needed, running = _version_tuple(required) if required else None, _version_tuple(__version__)
     if needed and running and needed > running:
         return (

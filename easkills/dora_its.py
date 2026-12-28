@@ -27,13 +27,9 @@ import csv
 import io
 from pathlib import Path
 
-from . import dora
+from . import dora, i18n
 
-SOURCE_NOTE = (
-    "Template and column identifiers from Annex I of Commission Implementing Regulation (EU) "
-    "2024/2956, as rendered at springlex.eu: EUR-Lex refused automated retrieval on 2026-10-25. "
-    "Check every code against the Official Journal text before relying on it."
-)
+SOURCE_NOTE = i18n.CATALOG["its.source_note"]["en"]
 
 # (code, name) per template, in the Annex's order. Only templates the model can feed at
 # least one column of are exported; the others are named in the README as not exported.
@@ -116,29 +112,50 @@ NOT_EXPORTED = {
     "B_04.01": "Entities making use of the ICT services",
     "B_05.02": "ICT service supply chain",
     "B_07.01": "Assessments of the ICT services",
+    "B_99.01": "Definitions from entities making use of the ICT services",
 }
+
+
+def _safe_csv_cell(value: str) -> str:
+    """Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR) unless plain numeric."""
+    if not value:
+        return value
+    if value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        if value[0] in ("+", "-"):
+            try:
+                float(value)
+                return value
+            except ValueError:
+                pass
+        return "'" + value
+    return value
 
 
 def _rows(register: dora.Register, leis: dict[str, str]) -> dict[str, list[dict[str, str]]]:
     """Template -> rows keyed by column code; only the codes the model can fill appear."""
     rows: dict[str, list[dict[str, str]]] = {code: [] for code in COLUMNS}
+    # Resolve one consistent LEI per provider name across both B_05.01 and B_02.02 so
+    # conflicting LEIs never emit orphan foreign keys in B_02.02.
+    provider_lei: dict[str, str] = {}
+    for provider in register.providers:
+        codes = sorted({leis[e] for e in provider["elements"] if leis.get(e)})
+        resolved = codes[0] if len(codes) == 1 else ""
+        provider_lei[provider["provider"]] = resolved
+        row = {"B_05.01.0050": provider["provider"]}
+        if resolved:
+            row |= {"B_05.01.0010": resolved, "B_05.01.0020": "LEI"}
+        rows["B_05.01"].append(row)
     for contract in register.contracts:
         rows["B_02.01"].append({"B_02.01.0010": contract["contractRef"]})
     for entry in register.entries:
         if not entry.contract:
             continue
-        lei = leis.get(entry.id, "")
+        lei = provider_lei.get(entry.provider, leis.get(entry.id, "")) if entry.provider else leis.get(entry.id, "")
         for function in entry.functions or [""]:
             row = {"B_02.02.0010": entry.contract, "B_02.02.0050": function}
             if lei:
                 row |= {"B_02.02.0030": lei, "B_02.02.0040": "LEI"}
             rows["B_02.02"].append(row)
-    for provider in register.providers:
-        codes = sorted({leis[e] for e in provider["elements"] if leis.get(e)})
-        row = {"B_05.01.0050": provider["provider"]}
-        if len(codes) == 1:  # two LEIs for one provider name is a conflict, not a choice
-            row |= {"B_05.01.0010": codes[0], "B_05.01.0020": "LEI"}
-        rows["B_05.01"].append(row)
     for function in register.functions:
         rows["B_06.01"].append(
             {
@@ -158,54 +175,54 @@ def _csv(template: str, rows: list[dict[str, str]]) -> str:
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow([f"{code} {name}" for code, name in columns])
     for row in rows:
-        writer.writerow([row.get(code, "") for code, _name in columns])
+        writer.writerow([_safe_csv_cell(row.get(code, "")) for code, _name in columns])
     return buffer.getvalue()
 
 
-def export(register: dora.Register, out_dir: Path, leis: dict[str, str]) -> list[Path]:
+def export(
+    register: dora.Register, out_dir: Path, leis: dict[str, str], lang: str = i18n.DEFAULT
+) -> list[Path]:
     """Write one CSV per template plus README.md; return the paths written."""
     if not register.in_scope:
         raise dora.DoraError(
             f"no element carries '{dora.SCOPE_PROPERTY}: {dora.SCOPE_DORA}' -- nothing to export, and an "
             "empty set of templates is a filing-shaped artefact that says nothing"
         )
+    t = i18n.translator(lang)
     rows = _rows(register, leis)
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    filled: dict[str, set[str]] = {t: {code for row in rows[t] for code, value in row.items() if value} for t in rows}
+    filled: dict[str, set[str]] = {t_code: {code for row in rows[t_code] for code, value in row.items() if value} for t_code in rows}
     for template in COLUMNS:
         path = out_dir / f"{template}.csv"
         path.write_text(_csv(template, rows[template]), encoding="utf-8", newline="\n")
         written.append(path)
 
     lines = [
-        "# DORA Register of Information -- ITS template worksheets",
+        t("its.title"),
         "",
-        f"*Generated by `ea-skills` from the approved model, as of {register.as_of}.*",
+        t("common.generated", as_of=register.as_of),
         "",
-        dora.HEADER_NOTICE,
+        t("dora.notice"),
         "",
-        "**These CSVs are pre-filled worksheets, not a submission.** Each has one column per "
-        "template field, headed by its code and name. Only the fields the model carries are "
-        "filled; values are in this repository's vocabulary (`critical`, element ids), not the "
-        "ITS code lists or the reporting taxonomy.",
+        t("its.worksheets_notice"),
         "",
-        f"*{SOURCE_NOTE}*",
+        f"*{t('its.source_note')}*",
         "",
-        "## Exported templates, and the columns the model could not fill",
+        t("its.h.exported"),
         "",
     ]
     for template, (title, columns) in COLUMNS.items():
         empty = [f"{code} {name}" for code, name in columns if code not in filled[template]]
-        lines.append(f"### {template} {title} -- `{template}.csv`, {len(rows[template])} row(s)")
+        lines.append(t("its.template_heading", template=template, title=title, rows=len(rows[template])))
         lines.append("")
-        lines.append("Filled from the model: " + (", ".join(sorted(filled[template])) or "nothing"))
+        lines.append(t("its.filled_from", items=", ".join(sorted(filled[template])) or t("its.nothing")))
         lines.append("")
-        lines.append("Left empty -- the model does not carry them:")
+        lines.append(t("its.left_empty"))
         lines.append("")
         lines += [f"- {item}" for item in empty]
         lines.append("")
-    lines += ["## Templates not exported -- nothing in the model feeds them", ""]
+    lines += [t("its.h.not_exported"), ""]
     lines += [f"- {code} {title}" for code, title in NOT_EXPORTED.items()]
     readme = out_dir / "README.md"
     readme.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

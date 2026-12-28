@@ -34,6 +34,7 @@ CONFIG_SCHEMA_PATH = SCHEMA_DIR / "ea-config.schema.json"
 QUESTION_SCHEMA_PATH = SCHEMA_DIR / "question.schema.json"
 METRICS_SCHEMA_PATH = SCHEMA_DIR / "metrics.schema.json"
 APPROVAL_SCHEMA_PATH = SCHEMA_DIR / "approval.schema.json"
+ORG_SCHEMA_PATH = SCHEMA_DIR / "org.schema.json"
 
 # A clarification question is open until a fact answers it or somebody withdraws it with
 # a reason. Closed, because `kpi` and the architecture description count by status.
@@ -55,10 +56,17 @@ COMPLIANCE_VERDICTS = [
 # Gartner TIME quadrants, in reading order. The single vocabulary: the schema constrains
 # `properties.timeDisposition` to it, docgen groups by it, kpi counts it.
 TIME_DISPOSITIONS = ("Invest", "Migrate", "Tolerate", "Eliminate")
+LIFECYCLES = ("plan", "phase-in", "active", "phase-out", "end-of-life")
+FIT_RATINGS = ("poor", "adequate", "good", "excellent")
+SIX_R_DISPOSITIONS = ("Rehost", "Replatform", "Refactor", "Repurchase", "Retire", "Retain")
+INTEGRATION_PATTERNS = ("sync-api", "async-event", "batch-file", "shared-db")
 
 # Dependency manifests `ea-check` reads in a consuming repository (AD-09): the files it
-# discovers, plus `sbom` for a CycloneDX or SPDX document passed with `--sbom`.
-MANIFEST_KINDS = ("package.json", "pom.xml", "requirements.txt", "pyproject.toml", "sbom")
+# discovers, plus `sbom` (`--sbom`), `datacontract` (`--datacontract`) and `openapi` (`--openapi`).
+MANIFEST_KINDS = ("package.json", "pom.xml", "requirements.txt", "pyproject.toml", "sbom", "datacontract", "openapi")
+
+# ArchiMate 3.2 Access relationship accessType vocabulary (archimate3_Model.xsd).
+ACCESS_TYPES = ("Access", "Read", "Write", "ReadWrite")
 
 # What a reference-taxonomy node can be, and what a mapping may say about one. Closed
 # vocabularies, for the reason `timeDisposition` is one: `align` reasons per kind, so a
@@ -224,6 +232,44 @@ def build_schema() -> dict[str, Any]:
                     "enum": list(TIME_DISPOSITIONS),
                     "description": "Gartner TIME portfolio quadrant; read by 'docs' and 'kpi'.",
                 },
+                "lifecycle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Application/component lifecycle stage (recommended: plan, phase-in, active, "
+                        "phase-out, end-of-life; left open so existing repositories with custom labels stay valid)."
+                    ),
+                },
+                "functionalFit": {
+                    "enum": list(FIT_RATINGS),
+                    "description": "Functional fit rating (poor, adequate, good, excellent).",
+                },
+                "technicalFit": {
+                    "enum": list(FIT_RATINGS),
+                    "description": "Technical fit rating (poor, adequate, good, excellent).",
+                },
+                "sixRDisposition": {
+                    "enum": list(SIX_R_DISPOSITIONS),
+                    "description": "Cloud migration 6R disposition (Rehost, Replatform, Refactor, Repurchase, Retire, Retain).",
+                },
+                "integrationPattern": {
+                    "enum": list(INTEGRATION_PATTERNS),
+                    "description": "Integration pattern on relationships (sync-api, async-event, batch-file, shared-db).",
+                },
+                "annualRunCost": {
+                    "type": ["number", "string"],
+                    "description": "Optional annual run cost for deterministic TCO rollups in 'kpi' and 'docs'.",
+                },
+                "licenseModel": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional license model (e.g. open-source, per-seat, enterprise-sla, consumption).",
+                },
+                "contractRenewalDate": {
+                    "type": "string",
+                    "pattern": DATE_PATTERN,
+                    "description": "Optional contract renewal date (YYYY-MM-DD); surfaced in TCO rollups within 90 days.",
+                },
                 "junctionType": {
                     "enum": ["and", "or"],
                     "description": (
@@ -360,6 +406,54 @@ def build_schema() -> dict[str, Any]:
                         "it on special-category data."
                     ),
                 },
+                "systemOfRecord": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Element id or name of the authoritative System of Record for a DataObject. "
+                        "Read by 'crud-matrix' and the 'split-brain-master-data' debt query."
+                    ),
+                },
+                "dataSteward": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Named person or team stewarding this DataObject. Checked by RDY015 "
+                        "once a repository records data stewardship, and by GOV006 when org/teams.yaml exists."
+                    ),
+                },
+                "businessOwner": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Optional named business owner. Validated against org/teams.yaml (GOV006) when present."
+                    ),
+                },
+                "technicalOwner": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Optional named technical owner. Validated against org/teams.yaml (GOV006) when present."
+                    ),
+                },
+                "targetValue": {
+                    "type": ["number", "string"],
+                    "description": "Optional OKR target metric value on a Goal or Outcome; read by 'kpi' and 'portal'.",
+                },
+                "currentValue": {
+                    "type": ["number", "string"],
+                    "description": "Optional OKR current/baseline metric value on a Goal or Outcome; read by 'kpi' and 'portal'.",
+                },
+                "targetDate": {
+                    "type": "string",
+                    "pattern": DATE_PATTERN,
+                    "description": "Optional OKR target completion date (YYYY-MM-DD) on a Goal or Outcome; read by 'kpi'.",
+                },
+                "kpiUnit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Optional unit for targetValue/currentValue (e.g. %, ms, EUR, count).",
+                },
                 **{
                     key: {"type": "string", "minLength": 1, "description": f"{text} Read by 'gdpr-register'."}
                     for key, text in GDPR_TEXT_PROPERTIES.items()
@@ -419,6 +513,17 @@ def build_schema() -> dict[str, Any]:
                             "checked: deprecated warns, retired blocks unless a dispensation covers it."
                         ),
                     },
+                    "plateauOverrides": {
+                        "type": "object",
+                        "description": (
+                            "On a Plateau: per-element property overrides showing how an element's "
+                            "properties (hosting, lifecycle, timeDisposition) evolve in this plateau."
+                        ),
+                        "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": {"type": ["string", "number", "boolean", "null"]},
+                        },
+                    },
                 },
             },
             "relationship": {
@@ -431,6 +536,29 @@ def build_schema() -> dict[str, Any]:
                     "type": {"enum": relationship_types},
                     "source": {"$ref": "#/$defs/slug"},
                     "target": {"$ref": "#/$defs/slug"},
+                    "accessType": {
+                        "enum": list(ACCESS_TYPES),
+                        "description": (
+                            "On Access relationships: ArchiMate 3.2 accessType (Access, Read, "
+                            "Write, ReadWrite). Read by 'crud-matrix', 'impact' and 'debt'."
+                        ),
+                    },
+                    "modifier": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20,
+                        "description": (
+                            "On Influence relationships: ArchiMate 3.2 influence strength modifier "
+                            "(e.g. +, ++, -, --, or numeric 0..10)."
+                        ),
+                    },
+                    "isDirected": {
+                        "type": "boolean",
+                        "description": (
+                            "On Association relationships: ArchiMate 3.2 isDirected flag (default "
+                            "false). Undirected associations are deduplicated symmetrically (REL003)."
+                        ),
+                    },
                 },
             },
             "view": {
@@ -812,6 +940,27 @@ def build_metrics_schema() -> dict[str, Any]:
                     "unaddressed": ids,
                 }
             ),
+            # Present only when at least one element declares annualRunCost (Phase 10B).
+            "tco": {
+                "type": "object",
+                "properties": {
+                    "currency": {"type": "string"},
+                    "totalAnnualRunCost": {"type": "number", "minimum": 0},
+                    "pricedElements": count,
+                    "unpricedApplications": ids,
+                    "overlappingApplicationsCost": {"type": "number", "minimum": 0},
+                },
+            },
+            # Present only when at least one Goal or Outcome tracks OKR target properties (Phase 10C).
+            "okrs": {
+                "type": "object",
+                "required": ["total", "overdue"],
+                "properties": {
+                    "total": count,
+                    "overdue": count,
+                    "items": {"type": "array", "items": {"type": "object"}},
+                },
+            },
         },
     }
 
@@ -1361,6 +1510,49 @@ def build_approval_schema() -> dict[str, Any]:
     }
 
 
+def build_org_schema() -> dict[str, Any]:
+    """Schema for optional ``org/teams.yaml`` ownership catalog (Phase 10C, GOV006)."""
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "urn:ea-skills:schema:org",
+        "title": "EA Skills organisational ownership catalog",
+        "description": (
+            "Optional catalog of teams and owners under org/teams.yaml. When present, "
+            "validate checks that owner, businessOwner, technicalOwner and dataSteward "
+            "values resolve to a declared team (GOV006)."
+        ),
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["teams"],
+        "properties": {
+            "teams": {
+                "type": "array",
+                "items": {"$ref": "#/$defs/team"},
+            },
+        },
+        "$defs": {
+            "slug": _slug_def(),
+            "team": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["id", "name"],
+                "properties": {
+                    "id": {"$ref": "#/$defs/slug"},
+                    "name": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "email": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "lead": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "domain": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "aliases": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1, "maxLength": 120},
+                        "uniqueItems": True,
+                    },
+                },
+            },
+        },
+    }
+
+
 def _write_json(target: Path, payload: dict[str, Any]) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     # newline="\n" so regenerating on Windows does not rewrite every line ending and
@@ -1396,6 +1588,7 @@ SCHEMAS: tuple[tuple[Path, Callable[[], dict[str, Any]]], ...] = (
     (QUESTION_SCHEMA_PATH, build_question_schema),
     (METRICS_SCHEMA_PATH, build_metrics_schema),
     (APPROVAL_SCHEMA_PATH, build_approval_schema),
+    (ORG_SCHEMA_PATH, build_org_schema),
 )
 
 
@@ -1467,3 +1660,7 @@ def load_metrics_schema(path: Path | None = None) -> dict[str, Any]:
 
 def load_approval_schema(path: Path | None = None) -> dict[str, Any]:
     return _load(path or APPROVAL_SCHEMA_PATH, build_approval_schema)
+
+
+def load_org_schema(path: Path | None = None) -> dict[str, Any]:
+    return _load(path or ORG_SCHEMA_PATH, build_org_schema)

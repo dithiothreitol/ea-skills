@@ -102,11 +102,12 @@ def _slugify(text: str) -> str:
     return trimmed[:SLUG_MAX].rstrip("-._")
 
 
-def _strip_export_prefix(identifier: str) -> str:
+def _strip_export_prefix(identifier: str, *, view: bool = False) -> str:
     """``aoef.concept_id`` prefixes every slug with ``id-`` (and views additionally
-    with ``view-``) to make a valid NCName; peel both so a round-trip recovers the
-    original slugs. Foreign identifiers only get cleaner for it."""
-    for prefix in ("id-view-", "id-"):
+    with ``view-``) to make a valid NCName; peel ``id-view-`` only on views so an
+    element slug starting with ``view-`` survives a round-trip intact."""
+    prefixes = ("id-view-", "id-") if view else ("id-",)
+    for prefix in prefixes:
         if identifier.startswith(prefix) and len(identifier) > len(prefix):
             return identifier[len(prefix) :]
     return identifier
@@ -118,8 +119,8 @@ class _IdAllocator:
     report: ImportReport
     used: set[str] = field(default_factory=set)
 
-    def allocate(self, identifier: str, name: str) -> str:
-        from_identifier = _slugify(_strip_export_prefix(identifier))
+    def allocate(self, identifier: str, name: str, *, view: bool = False) -> str:
+        from_identifier = _slugify(_strip_export_prefix(identifier, view=view))
         from_name = _slugify(name)
         candidates = (
             [from_name, from_identifier] if self.mode == "names" else [from_identifier, from_name]
@@ -187,8 +188,9 @@ def _lift_governance(item: dict[str, Any], properties: dict[str, str], source_na
 
 def read_exchange(xml: bytes, ids: str, report: ImportReport) -> dict[str, Any]:
     """Exchange XML -> the DSL document, best-effort with every omission reported."""
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
     try:
-        root = etree.fromstring(xml)
+        root = etree.fromstring(xml, parser=parser)
     except etree.XMLSyntaxError as exc:
         raise ImportRefusal(f"not parseable as XML: {exc}") from exc
     if etree.QName(root).localname != "model":
@@ -271,6 +273,16 @@ def read_exchange(xml: bytes, ids: str, report: ImportReport) -> dict[str, Any]:
             "source": id_map[source_ref],
             "target": id_map[target_ref],
         }
+        if rel_type == "Access" and node.get("accessType"):
+            item["accessType"] = node.get("accessType")
+        if rel_type == "Influence" and node.get("modifier"):
+            item["modifier"] = node.get("modifier")
+        if rel_type == "Association" and node.get("isDirected") is not None:
+            raw_dir = node.get("isDirected", "").strip().lower()
+            if raw_dir in ("true", "1"):
+                item["isDirected"] = True
+            elif raw_dir in ("false", "0"):
+                item["isDirected"] = False
         if name:
             item["name"] = name
         documentation = _text_of(node, "documentation")
@@ -287,7 +299,7 @@ def read_exchange(xml: bytes, ids: str, report: ImportReport) -> dict[str, Any]:
     for node in root.findall("{*}views/{*}diagrams/{*}view"):
         identifier = node.get("identifier", "")
         name = _text_of(node, "name")
-        slug = allocator.allocate(identifier, name)
+        slug = allocator.allocate(identifier, name, view=True)
         include: list[str] = []
         positioned: list[tuple[float, float, str]] = []
         for visual in node.iter("{*}node"):
@@ -441,11 +453,18 @@ def import_exchange(
         parts = _partition(document)
         directory = staging
 
+    approved = root / "model" / "approved"
     for name, _role, _content in parts:
         if (directory / name).exists():
             raise ImportRefusal(
                 f"{directory / name} already exists -- an import never overwrites; move the "
                 "file aside first"
+            )
+        if out is None and (approved / name).exists():
+            raise ImportRefusal(
+                f"{approved / name} already exists in model/approved/ -- writing {directory / name} "
+                "would shadow and replace the approved layer on promotion. Pass --out "
+                "model/staging/<unique-name>.yaml to stage the import beside approved content."
             )
 
     directory.mkdir(parents=True, exist_ok=True)

@@ -15,6 +15,7 @@ non-conformant verdicts must lead somewhere.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -79,7 +80,7 @@ class Dispensation:
     source_path: Path | None = None
 
     def is_open(self, today: date) -> bool:
-        if self.status == "closed":
+        if self.status != "open":
             return False
         expires = _parse_date(self.expires)
         # An unreadable expiry never covers anything: a waiver must fail closed, and
@@ -268,9 +269,11 @@ def _int_or_zero(raw: Any) -> int:
     """
     if isinstance(raw, bool) or raw is None:
         return 0
+    if isinstance(raw, float) and not math.isfinite(raw):
+        return 0
     try:
         return int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -471,7 +474,7 @@ def _check_schemas(governance: Governance) -> list[Finding]:
             continue
         if doc.data is None:
             continue
-        for error in sorted(validators[kind].iter_errors(doc.data), key=lambda e: list(e.absolute_path)):
+        for error in sorted(validators[kind].iter_errors(doc.data), key=lambda e: [str(p) for p in e.absolute_path]):
             locator = "/".join(str(p) for p in error.absolute_path) or "(root)"
             findings.append(Finding(f"{kind}001", SEVERITY_ERROR, error.message, file=rel, locator=locator))
     for kind, record_id, path in governance.duplicates:

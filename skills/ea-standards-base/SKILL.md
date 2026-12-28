@@ -2,8 +2,14 @@
 name: ea-standards-base
 description: Maintain the standards information base (SIB) - technology and architecture standards with type and lifecycle. Use when asked to record, adopt, deprecate or retire a standard, when STD001-STD004 or SIB003/SIB004 findings appear, or when someone asks "what is our standard for X".
 allowed-tools:
+  - Bash(easkills impact *)
   - Bash(easkills kpi *)
+  - Bash(easkills validate *)
+  - Bash(easkills validate-gov *)
+  - Bash(python -m easkills impact *)
   - Bash(python -m easkills kpi *)
+  - Bash(python -m easkills validate *)
+  - Bash(python -m easkills validate-gov *)
 ---
 
 # The standards information base
@@ -23,7 +29,8 @@ lastReviewed: 2026-06-30
 Elements declare what they follow with `standards: [std-...]` in the model, and the
 validator enforces lifecycle: **deprecated warns (`STD003`), retired blocks
 (`STD002`)** -- unless an open dispensation covers that element (`STD004`, info).
-`validate-gov` checks the SIB itself.
+`easkills validate-gov` checks the SIB itself, and `easkills validate` checks model
+elements' `standards:` references.
 
 **One command per call, written out in full.** Each skill pre-approves the `easkills`
 commands its own text prescribes, matched by their literal text -- so run each command
@@ -108,6 +115,6 @@ CMDB export or interview reveals actual usage, that arrives through `ea-intake` 
 ## Reporting back
 
 List what changed in the SIB, which elements are now exposed (`STD002`/`STD003`
-findings, also visible in `easkills kpi` as obsolescence exposure), and
-which dispensations or migrations that implies. A retirement with no impact analysis
-is not finished work.
+findings from `easkills validate`, also visible in `easkills kpi` as obsolescence
+exposure), and which dispensations or migrations that implies. A retirement with no
+`easkills impact` analysis is not finished work.

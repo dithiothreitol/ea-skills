@@ -151,7 +151,9 @@ def pack_names(root: Path) -> list[str]:
     base = reference_dir(root)
     if not base.is_dir():
         return []
-    return sorted(p.name for p in base.iterdir() if p.is_dir())
+    return sorted(
+        p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name != "__pycache__"
+    )
 
 
 def _read_pins(directory: Path) -> tuple[list[ChecksumResult], str]:
@@ -173,7 +175,12 @@ def _read_pins(directory: Path) -> tuple[list[ChecksumResult], str]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        digest, _, name = line.partition("  ")
+        if "  " in line:
+            digest, _, name = line.partition("  ")
+        elif " *" in line:
+            digest, _, name = line.partition(" *")
+        else:
+            continue
         name = name.strip().lstrip("*")  # sha256sum marks binary reads with '*'
         if not name:
             continue

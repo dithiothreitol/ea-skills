@@ -101,7 +101,8 @@ def test_the_report_is_byte_stable(example_root):
 # the fixture's proposed capability layer lives in staging and the two sides are read in
 # different zones. That split also exercises --zone (D8).
 EXPECTED_APPROVED_CODES = [
-    "RDY003", "RDY004", "RDY005", "RDY006", "RDY007", "RDY008", "RDY009", "RDY010", "RDY012"
+    "RDY003", "RDY004", "RDY005", "RDY006", "RDY007", "RDY008", "RDY009", "RDY010", "RDY012",
+    "RDY013", "RDY014", "RDY015",
 ]
 # RDY011 needs a ValueStream -- Strategy layer, so staging, for RDY010's sake.
 EXPECTED_STAGING_CODES = ["RDY001", "RDY002", "RDY011"]
@@ -123,7 +124,7 @@ def test_every_documented_rdy_code_has_a_case(broken_report, broken_staging_repo
     """The CONTRIBUTING triple, checked rather than trusted: a rule with no provoking
     fixture is decoration, and this is the assertion that says so for the whole family."""
     fired = {f.code for f in broken_report.findings} | {f.code for f in broken_staging_report.findings}
-    expected = {f"RDY{n:03d}" for n in range(1, 13)}
+    expected = {f"RDY{n:03d}" for n in range(1, 16)}
     assert expected <= fired, f"no fixture case for {sorted(expected - fired)}"
 
 
@@ -194,7 +195,9 @@ def test_rdy010_ignores_topics_that_are_not_layers(broken_root):
 def test_findings_are_attributed_to_their_layer(broken_report):
     """The report is read layer by layer, so a finding filed under the wrong one is
     invisible to the person reviewing that layer."""
-    assert {f.code for f in _layer(broken_report, "Application").findings} <= {"RDY005", "RDY006", "RDY007"}
+    assert {f.code for f in _layer(broken_report, "Application").findings} <= {
+        "RDY005", "RDY006", "RDY007", "RDY013", "RDY014", "RDY015"
+    }
     assert {f.code for f in _layer(broken_report, "Technology").findings} == {"RDY008"}
     assert {f.code for f in _layer(broken_report, "Motivation").findings} == {"RDY009", "RDY012"}
 

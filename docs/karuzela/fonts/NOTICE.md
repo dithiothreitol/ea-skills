@@ -5,23 +5,16 @@ Polish diacritics live in `latin-ext`). They were taken from the `next/font` bui
 cache of the ArchXS site, which fetches them from Google Fonts, so they are the
 upstream releases unmodified apart from subsetting.
 
-| Family | Copyright | Licence | Upstream |
-|---|---|---|---|
-| Fraunces | Copyright The Fraunces Project Authors | SIL Open Font License 1.1 | <https://github.com/undercasetype/Fraunces> |
-| Inter | Copyright The Inter Project Authors | SIL Open Font License 1.1 | <https://github.com/rsms/inter> |
-| IBM Plex Mono | Copyright IBM Corp. | SIL Open Font License 1.1 | <https://github.com/IBM/plex> |
+| Family | Copyright | Licence | Copy | Upstream |
+|---|---|---|---|---|
+| Fraunces | Copyright 2018 The Fraunces Project Authors | SIL Open Font License 1.1 | [`OFL-Fraunces.txt`](OFL-Fraunces.txt) | <https://github.com/undercasetype/Fraunces> |
+| Inter | Copyright 2020 The Inter Project Authors | SIL Open Font License 1.1 | [`OFL-Inter.txt`](OFL-Inter.txt) | <https://github.com/rsms/inter> |
+| IBM Plex Mono | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex" | SIL Open Font License 1.1 | [`OFL-IBM-Plex-Mono.txt`](OFL-IBM-Plex-Mono.txt) | <https://github.com/IBM/plex> |
 
 OFL 1.1 permits bundling and redistribution, including inside a commercial or
 differently licensed work. It is **not** covered by this repository's MIT licence;
-see [`NOTICE.md`](../../../NOTICE.md) at the root.
-
-**Outstanding obligation: the full OFL 1.1 text is not yet bundled here.** Section 1
-of the licence requires the licence to accompany the fonts, and a link is not the
-same thing as a copy. Fetch `OFL.txt` from each upstream repository above and commit
-the three copies alongside these files, then delete this paragraph. This is written
-down rather than left implicit for the same reason the reference packs carry a
-verification status: an unmet obligation that looks met is worse than one that is
-named.
+see [`NOTICE.md`](../../../NOTICE.md) at the root. The full SIL OFL 1.1 licence texts
+accompany the bundled font files in the `OFL-*.txt` files listed above.
 
 Nothing in `easkills/` reads these files. They exist only so that
 [`render.mjs`](../render.mjs) produces the same slides offline as online.

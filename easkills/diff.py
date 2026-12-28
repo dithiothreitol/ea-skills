@@ -63,7 +63,23 @@ def plateaus(root: Path, first: str, second: str) -> dict[str, Any]:
             if element is not None and element.type == "Gap" and far in (first, second):
                 related.setdefault(near, set()).add(far)
     gaps = [{**_row(model.elements[g]), "plateaus": sorted(related[g])} for g in sorted(related)]
-    return {
+    ov_first = model.elements[first].plateau_overrides
+    ov_second = model.elements[second].plateau_overrides
+    property_changes: list[dict[str, Any]] = []
+    for eid in sorted(held_first & held_second):
+        el = model.elements.get(eid)
+        if el is None:
+            continue
+        p_before = {**el.properties, **ov_first.get(eid, {})}
+        p_after = {**el.properties, **ov_second.get(eid, {})}
+        diffs = {
+            k: {"from": p_before.get(k, ""), "to": p_after.get(k, "")}
+            for k in sorted(set(p_before) | set(p_after))
+            if p_before.get(k, "") != p_after.get(k, "")
+        }
+        if diffs:
+            property_changes.append({"id": eid, "name": el.name, "changes": diffs})
+    result: dict[str, Any] = {
         "from": {"id": first, "name": model.elements[first].name, "date": model.elements[first].properties.get("plateauDate", "")},
         "to": {"id": second, "name": model.elements[second].name, "date": model.elements[second].properties.get("plateauDate", "")},
         "enters": rows(held_second - held_first),
@@ -71,6 +87,9 @@ def plateaus(root: Path, first: str, second: str) -> dict[str, Any]:
         "stays": rows(held_first & held_second),
         "gaps": gaps,
     }
+    if property_changes:
+        result["propertyChanges"] = property_changes
+    return result
 
 
 def render_plateaus(data: dict[str, Any]) -> str:
@@ -87,12 +106,18 @@ def render_plateaus(data: dict[str, Any]) -> str:
             lines.append(ui.dim("  none"))
         for item in items:
             lines.append(f"  {mark} {item['id']}  {ui.dim(item['type'])}  {item['name']}")
+    if data.get("propertyChanges"):
+        lines.append("")
+        lines.append(f"Property changes ({len(data['propertyChanges'])}):")
+        for item in data["propertyChanges"]:
+            parts = ", ".join(f"{k}: {v['from'] or '—'} -> {v['to'] or '—'}" for k, v in sorted(item["changes"].items()))
+            lines.append(f"  ~ {item['id']}  {item['name']}  ({parts})")
     if data["gaps"]:
         lines.append("")
         lines.append("Gap(s) at either end:")
         for gap in data["gaps"]:
             lines.append(f"  {gap['id']}  {gap['name']}  {ui.dim('at ' + ', '.join(gap['plateaus']))}")
-    if not data["enters"] and not data["leaves"]:
+    if not data["enters"] and not data["leaves"] and not data.get("propertyChanges"):
         lines.append("")
         lines.append(
             "Both plateaus hold the same elements. If the change between them is real, it lives in "
@@ -107,12 +132,15 @@ def render_plateaus(data: dict[str, Any]) -> str:
 def _git(root: Path, *args: str) -> str:
     try:
         done = subprocess.run(
-            ["git", "-C", str(root), *args],
+            ["git", "-c", "core.quotepath=false", "-C", str(root), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
+            timeout=30,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise DiffError(f"git {' '.join(args)} timed out after 30 s") from exc
     except FileNotFoundError as exc:
         raise DiffError("git is not installed or not on PATH; `diff --ref` reads the history through it") from exc
     if done.returncode != 0:
@@ -145,7 +173,12 @@ def _documents_at(root: Path, ref: str, zone: str = "approved") -> list[dsl.Docu
 
 # Bookkeeping, not content: where a concept is written is not what it says.
 IGNORED_FIELDS = {"source_path", "locator"}
-FIELD_NAMES = {"last_reviewed": "lastReviewed", "applies_to": "appliesTo"}
+FIELD_NAMES = {
+    "last_reviewed": "lastReviewed",
+    "applies_to": "appliesTo",
+    "access_type": "accessType",
+    "is_directed": "isDirected",
+}
 
 
 def _changed_fields(before: Any, after: Any) -> list[str]:
@@ -167,7 +200,11 @@ def _changed_fields(before: Any, after: Any) -> list[str]:
 
 def _compare(before: dict[str, Any], after: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     def row(item: Any) -> dict[str, Any]:
-        out = {"id": item.id, "type": getattr(item, "type", ""), "name": item.name}
+        out = {
+            "id": item.id,
+            "type": getattr(item, "type", ""),
+            "name": getattr(item, "name", getattr(item, "statement", "")),
+        }
         if isinstance(item, dsl.Relationship):
             out.update(source=item.source, target=item.target)
         return out
@@ -203,6 +240,8 @@ def since(root: Path, ref: str) -> dict[str, Any]:
         "elements": _compare(then.elements, now.elements),
         "relationships": _compare(then.relationships, now.relationships),
         "views": _compare(then.views, now.views),
+        "stakeholders": _compare(then.stakeholders, now.stakeholders),
+        "concerns": _compare(then.concerns, now.concerns),
     }
 
 
@@ -218,9 +257,15 @@ def render_since(data: dict[str, Any]) -> str:
         lines.append(ui.yellow("Unreadable at that commit (compared as absent): " + ", ".join(data["unreadableAtRef"])))
         lines.append("")
     quiet = True
-    for key, title in (("elements", "Elements"), ("relationships", "Relationships"), ("views", "Views")):
-        part = data[key]
-        if not (part["added"] or part["removed"] or part["changed"]):
+    for key, title in (
+        ("elements", "Elements"),
+        ("relationships", "Relationships"),
+        ("views", "Views"),
+        ("stakeholders", "Stakeholders"),
+        ("concerns", "Concerns"),
+    ):
+        part = data.get(key)
+        if not part or not (part["added"] or part["removed"] or part["changed"]):
             continue
         quiet = False
         lines.append(

@@ -3,13 +3,25 @@ name: ea-board
 description: Prepare the Architecture Board agenda and minutes from the governance log and health reports. Use when asked to prepare, run or minute an architecture board / governance review meeting, or to summarise what needs architectural decision this period.
 argument-hint: "[as-of YYYY-MM-DD]"
 allowed-tools:
+  - Bash(easkills conformance *)
+  - Bash(easkills correspondences *)
+  - Bash(easkills debt *)
   - Bash(easkills diff *)
+  - Bash(easkills kpi *)
   - Bash(easkills maturity *)
+  - Bash(easkills promote --dry-run *)
+  - Bash(easkills staleness *)
   - Bash(easkills trend *)
   - Bash(easkills validate *)
   - Bash(easkills validate-gov *)
+  - Bash(python -m easkills conformance *)
+  - Bash(python -m easkills correspondences *)
+  - Bash(python -m easkills debt *)
   - Bash(python -m easkills diff *)
+  - Bash(python -m easkills kpi *)
   - Bash(python -m easkills maturity *)
+  - Bash(python -m easkills promote --dry-run *)
+  - Bash(python -m easkills staleness *)
   - Bash(python -m easkills trend *)
   - Bash(python -m easkills validate *)
   - Bash(python -m easkills validate-gov *)
@@ -45,13 +57,17 @@ Collect, in this order (the standing agenda):
    flags the ones going nowhere).
 4. **Proposed decisions** -- ADRs with `status: proposed` awaiting acceptance.
 5. **Health movements** -- `easkills trend` over the committed KPI snapshots names
-   what regressed since the last one (take today's with `kpi --as-of <date>
+   what regressed since the last one (take today's with `easkills kpi --as-of <date>
    --snapshot` first and commit it with the minutes); `easkills diff --ref <commit of
-   the last board>` lists what changed in the approved model since then, by field.
+   the last board>` lists what changed in the approved model since then, by field;
+   `easkills staleness --as-of <date>` builds the review queue by owner ordered by
+   consumer demand; `easkills conformance --as-of <date>` and
+   `easkills correspondences --as-of <date>` surface ISO 42010 loop failures and
+   violated §6.9 correspondences (`CORR001`–`CORR004`).
    Obsolescence exposure, unsupported capabilities, the review queue by owner.
    For a roadmap item, `easkills diff --plateau <from> <to>` states what the target
    state changes -- what enters, what leaves, and the gap that closes it.
-6. **Rationalization candidates** -- `debt` items of kind `rationalization-candidate`,
+6. **Rationalization candidates** -- `easkills debt` items of kind `rationalization-candidate`,
    `overlapping-applications` and `duplicate-service`. Each is a board item precisely
    because the tool cannot decide it: overlap is either portfolio drift or *bought
    redundancy*, and only a human knows which. The decision the board makes is one of
@@ -67,7 +83,7 @@ Collect, in this order (the standing agenda):
    requests are candidates for retirement, and repeated informal asks are a missing
    catalog entry.
 8. **Pending promotions** -- staged content whose review is stuck
-   (`promote --dry-run` shows what is ready).
+   (`easkills promote --dry-run` shows what is ready).
 
 For each item, prepare the *decision to be made*, not just the topic: "renew
 disp-onprem-legacy for 6 months or fund the migration" is an agenda item;

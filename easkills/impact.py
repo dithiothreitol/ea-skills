@@ -176,6 +176,16 @@ def _edges(model: dsl.Model) -> dict[str, list[tuple[str, str, str, str]]]:
 
     for relationship in model.relationships.values():
         direction, reason = PROPAGATION.get(relationship.type, (NONE, "unknown relationship type"))
+        # ArchiMate 3.2 Access with explicit Write/ReadWrite also propagates forward:
+        # changing a writer can alter or corrupt the data object it writes.
+        if relationship.type == "Access" and relationship.access_type in {"Write", "ReadWrite"}:
+            add(
+                relationship.source,
+                relationship.target,
+                relationship.id,
+                relationship.type,
+                "the data object depends on the element writing to it",
+            )
         if direction in (FORWARD, BOTH):
             add(relationship.source, relationship.target, relationship.id, relationship.type, reason)
         if direction in (BACKWARD, BOTH):
@@ -209,7 +219,7 @@ def analyse(
     model, _documents, _config = dsl.load_zone(root, zone)
     governance = govern.load(root)
     if scope not in model.elements:
-        raise ImpactError(f"'{scope}' is not an element in the approved model")
+        raise ImpactError(f"'{scope}' is not an element in the {zone} model")
 
     report = ImpactReport(
         root=root,
@@ -224,6 +234,16 @@ def analyse(
     # reached is the one worth reporting: a reviewer wants the closest cause, not every
     # path there is.
     edges = _edges(model)
+    # When the scoped element itself is a Motivation obligation with appliesTo, changing
+    # it impacts every element it binds (without letting impact leak sideways between two
+    # unrelated systems through a shared obligation when starting from one of them).
+    scope_el = model.elements[scope]
+    if scope_el.applies_to:
+        scope_edges = list(edges.get(scope, []))
+        for bound in sorted(set(scope_el.applies_to)):
+            if bound in model.elements:
+                scope_edges.append((bound, "appliesTo", "appliesTo", APPLIES_TO_REASON))
+        edges[scope] = sorted(set(scope_edges))
     seen = {scope}
     queue: deque[tuple[str, int]] = deque([(scope, 0)])
     while queue:
@@ -263,8 +283,9 @@ def analyse(
     for view_id in touched_views:
         touched_concerns.update(model.views[view_id].concerns)
     report.concerns = sorted(touched_concerns & set(model.concerns))
+    declared_touched = set(report.concerns)
     for stakeholder in sorted(model.stakeholders.values(), key=lambda s: s.id):
-        held = sorted(set(stakeholder.concerns) & touched_concerns)
+        held = sorted(set(stakeholder.concerns) & declared_touched)
         if held:
             report.stakeholders.append(
                 {"id": stakeholder.id, "name": stakeholder.name, "concerns": held}

@@ -80,6 +80,8 @@ EXPECTED_ERROR_CODES = [
     "GOV003",  # unparseable review date
     "REL001",  # relationship not permitted by the matrix
     "REL002",  # structural cycle
+    "REL004",  # junction degree/type/end-to-end violation
+    "REL005",  # specialization cycle or forbidden self-loop
     "APR001",  # approved file changed, or added, outside promote
     "APR002",  # unreadable or schema-invalid approval record
     "APR003",  # a record vouches for a file the approved zone no longer holds
@@ -88,9 +90,11 @@ EXPECTED_ERROR_CODES = [
 EXPECTED_WARNING_CODES = [
     "PROV004",  # quote only approximately matched
     "GOV004",  # stale review date
+    "GOV006",  # owner not listed in org/teams.yaml
     "NAME001",  # placeholder in name
     "NAME004",  # duplicate name within a type
     "REL003",  # duplicate relationship
+    "REL006",  # relationship attribute on wrong relationship type
     "REF003",  # empty view
     "SMELL001",  # isolated element
     "ISO003",  # concern framed by no view

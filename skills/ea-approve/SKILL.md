@@ -36,11 +36,16 @@ refused, do not look for another route -- report what is staged and ready, and a
 person to confirm the promotion themselves. If you finished modelling work and staging
 is clean, report that it is ready and stop.
 
-Installed as a plugin, the host enforces both halves of this. This skill cannot be
-loaded on a model's own initiative -- the human invokes it (`/ea-skills:ea-approve`) --
-and a hook refuses any write into `model/approved/` that does not go through `easkills
-promote`. If the hook refuses one of your writes, you were about to bypass the gate:
-put the change in `model/staging/` and stop there.
+Installed as a Claude Code plugin, the host enforces both halves of this: this skill
+cannot be loaded on a model's own initiative -- the human invokes it
+(`/ea-skills:ea-approve`) -- and a hook refuses any write into `model/approved/` that
+does not go through `easkills promote`. On other agent hosts (Antigravity, Cursor, Codex,
+Gemini CLI), those host hooks are not present, so you must still refuse to run
+`easkills promote` without fresh, explicit confirmation from the person right now; the
+repository's git `pre-commit` hook (installed via `install-git-hooks`), the `APR001`–`APR003` seal and
+repository `CODEOWNERS` enforce the same boundary at commit and PR time. If a hook
+refuses one of your writes, you were about to bypass the gate: put the change in
+`model/staging/` and stop there.
 
 ## Procedure
 

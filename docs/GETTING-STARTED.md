@@ -5,7 +5,7 @@ skills automate and what the gates enforce. It takes about twenty minutes. You n
 Python ≥ 3.11 and a clone of this repository:
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -e .
 ```
 
 Throughout, `python -m easkills <cmd> --help` shows every flag, and
@@ -32,7 +32,8 @@ easkills init`, and `cp -r template` still works:
 ```bash
 python -m easkills init ~/my-ea && cd ~/my-ea
 git init && git add -A && git commit -m "Scaffold the architecture repository"
-python -m easkills doctor --root .   # one line per thing that would make a gate wrong
+python -m easkills install-git-hooks --root .  # enforce the seal and gates on every commit, on any host
+python -m easkills doctor --root .             # one line per thing that would make a gate wrong
 ```
 
 Edit `ea.config.yaml` — set the `name` and a one-paragraph `documentation` stating
@@ -202,7 +203,7 @@ promotion changes on disk:
 ```bash
 python -m easkills review --root . --out review.md   # what you are about to sign
 python -m easkills promote --root . --dry-run        # the gate + the plan
-python -m easkills promote --root . --approved-by architecture-board@example.test --as-of 2026-07-30
+python -m easkills promote --root . --approved-by architecture-board@example.test --as-of 2026-08-04
 git add -A && git commit -m "Approve initial capability map and application layer"
 ```
 
@@ -266,6 +267,7 @@ generate everything:
 
 ```bash
 python -m easkills docs --root .      # ISO 42010 description + SVG views into docs/
+python -m easkills portal --root .    # offline interactive HTML portal into build/portal/
 python -m easkills compile --root .   # ArchiMate Open Exchange XML into build/
 ```
 
@@ -298,6 +300,12 @@ python -m easkills validate-gov --root .
 ```bash
 python -m easkills intake-csv --root . --file inventory.csv   # a spreadsheet becomes a citable source
 python -m easkills intake-doc --root . --file policy.pdf      # so do PDF, Word, PowerPoint and Excel files
+python -m easkills intake-datacontract --root . --file orders.odcs.yaml  # ODCS, dbt, JSON Schema or SQL DDL
+python -m easkills intake-api --root . --file orders-openapi.yaml        # OpenAPI 3.x / AsyncAPI 2.x-3.x
+python -m easkills intake-bpmn --root . --file process.bpmn --stage      # BPMN 2.0 XML -> source + staging skeleton
+python -m easkills crud-matrix --root . --zone staging        # Accessor x DataObject CRUD matrix & Systems of Record
+python -m easkills interfaces --root . --zone staging         # Integration Control Document (ICD) catalog
+python -m easkills arb-pack --root . --scope app-erp-core --as-of 2026-08-04  # ARB / HLD decision pack
 python -m easkills import --root . --file legacy-export.xml   # Archi: File > Export > Model To Open Exchange File
 python -m easkills validate --root . --zone staging           # the findings ARE the adoption backlog
 ```
@@ -642,7 +650,7 @@ someone asks EA for something → record it in `governance-log/requests/`
 
 ## Working with the agent skills
 
-Everything above is what the 26 [agent skills](../skills/) instruct an agent to do —
+Everything above is what the 28 [agent skills](../skills/) instruct an agent to do —
 with the judgement calls (what is a capability, which concern a view frames, when to
 decline a request) spelled out per skill. Point your agent at this repository, start
 with `ea-run` (it checks repo state and routes), and keep one rule in view: **the

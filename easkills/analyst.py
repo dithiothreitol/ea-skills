@@ -33,6 +33,7 @@ class TraceRow:
     type: str
     name: str
     binds: list[str] = field(default_factory=list)
+    inherited_by: list[str] = field(default_factory=list)
     realized_by: list[str] = field(default_factory=list)
     facts: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
@@ -52,7 +53,7 @@ class TraceRow:
         return flags
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "id": self.id,
             "type": self.type,
             "name": self.name,
@@ -65,6 +66,9 @@ class TraceRow:
             "assessments": self.assessments,
             "flags": self.flags,
         }
+        if self.inherited_by:
+            payload["inheritedBy"] = self.inherited_by
+        return payload
 
 
 @dataclass
@@ -101,9 +105,23 @@ def rtm(root: Path, zone: str = "approved") -> TraceMatrix:
     traced = sorted(
         (e for e in model.elements.values() if e.type in order), key=lambda e: (order[e.type], e.id)
     )
+    from . import solution
+
+    sbb_by_abb: dict[str, set[str]] = {}
+    for el_id in model.elements:
+        for abb_id in solution.inherited_abb_ancestors(model, el_id):
+            sbb_by_abb.setdefault(abb_id, set()).add(el_id)
+
     for element in traced:
         row = TraceRow(id=element.id, type=element.type, name=element.name, assumed=element.assumed)
         row.binds = sorted(element.applies_to)
+        inherited = {
+            sbb_id
+            for bound_id in element.applies_to
+            for sbb_id in sbb_by_abb.get(bound_id, set())
+            if sbb_id not in element.applies_to
+        }
+        row.inherited_by = sorted(inherited)
         row.realized_by = sorted(realized_by.get(element.id, set()))
         sources: set[str] = set()
         for provenance in element.provenance:
@@ -282,9 +300,25 @@ def glossary_table(data: Glossary) -> list[list[str]]:
 # ------------------------------------------------------------------------------ output
 
 
+def _safe_csv_cell(value: str) -> str:
+    if not value:
+        return value
+    if value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        if value[0] in ("+", "-"):
+            try:
+                float(value)
+                return value
+            except ValueError:
+                pass
+        return "'" + value
+    return value
+
+
 def as_csv(rows: list[list[str]]) -> str:
     buffer = io.StringIO()
-    csv.writer(buffer, lineterminator="\n").writerows(rows)
+    writer = csv.writer(buffer, lineterminator="\n")
+    for idx, row in enumerate(rows):
+        writer.writerow(row if idx == 0 else [_safe_csv_cell(cell) for cell in row])
     return buffer.getvalue()
 
 
@@ -292,6 +326,8 @@ def as_markdown(title: str, rows: list[list[str]]) -> str:
     def cell(value: str) -> str:
         return " ".join(value.split()).replace("|", "\\|")
 
+    if not rows:
+        return f"# {title}\n"
     out = [f"# {title}", "", "| " + " | ".join(rows[0]) + " |", "|" + "---|" * len(rows[0])]
     out += ["| " + " | ".join(cell(value) for value in row) + " |" for row in rows[1:]]
     return "\n".join(out) + "\n"

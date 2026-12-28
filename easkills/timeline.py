@@ -117,7 +117,7 @@ def load_snapshots(root: Path) -> tuple[list[dict[str, Any]], list[dict[str, str
         except (OSError, ValueError) as exc:
             errors.append({"file": relative, "message": f"not readable as JSON: {exc}"})
             continue
-        problems = sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path))
+        problems = sorted(validator.iter_errors(data), key=lambda e: [str(p) for p in e.absolute_path])
         if problems:
             first = problems[0]
             where = "/".join(str(part) for part in first.absolute_path) or "(top level)"

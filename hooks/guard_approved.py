@@ -94,12 +94,17 @@ IN_PLACE = {"sed": "-i", "perl": "-i"}
 PS_WRITE_ANY = {
     "set-content", "sc", "add-content", "ac", "out-file", "new-item", "ni",
     "remove-item", "ri", "del", "erase", "rd", "clear-content", "clc",
+    "rename-item", "rni", "ren", "set-item", "si", "tee-object", "tee",
+    "export-csv", "export-clixml",
 }
 PS_WRITE_DEST = {"copy-item", "cpi", "copy", "move-item", "mi", "move"}
-PS_PATH_PARAMS = {"-path", "-literalpath", "-filepath", "-destination"}
+PS_PATH_PARAMS = ("-path", "-literalpath", "-filepath", "-destination")
+PS_DEST_PREFIXES = ("-dest", "-destination")
 
-SEGMENT_SPLIT = re.compile(r"\|\||&&|[;|\n]")
-REDIRECT = re.compile(r"(?:^|[\s0-9])>>?\|?\s*(\"[^\"]+\"|'[^']+'|[^\s;&|]+)")
+# Split on ||, &&, ;, |, newlines, and standalone & (background/chaining), while keeping
+# fd-redirections like `2>&1` and `&>` intact inside their segment.
+SEGMENT_SPLIT = re.compile(r"\|\||&&|(?<![<>])&(?!>)|[;|\n]")
+REDIRECT = re.compile(r"(?:&>|<>|(?:^|[\s0-9\w\"')])>>?\|?|\*>)\s*(\"[^\"]+\"|'[^']+'|[^\s;&|]+)")
 
 
 def _is_tooling_repository(path: Path) -> bool:
@@ -114,28 +119,40 @@ def _approved_root(path: Path) -> Path | None:
     """The architecture repository whose approved zone (or approval records) ``path`` is in."""
     parts = path.parts
     for index in range(len(parts) - 1):
-        if (parts[index], parts[index + 1]) in SEALED:
+        if (parts[index].lower(), parts[index + 1].lower()) in SEALED:
             root = Path(*parts[:index]) if index else Path(path.anchor or ".")
             if (root / "ea.config.yaml").is_file():
                 return root
     return None
 
 
+def _resolve_target(candidate: Path) -> Path:
+    """Resolve symlinks/junctions even when the final file does not exist yet."""
+    try:
+        return candidate.resolve()
+    except OSError:
+        return Path(os.path.normpath(str(candidate)))
+
+
 def protected(raw: str, cwd: Path) -> bool:
     """Whether writing ``raw`` (as given to a tool, relative or absolute) hits a guarded zone."""
     text = raw.strip().strip("\"'")
-    if not text or ("approved" not in text and "approvals" not in text):
+    if not text:
         return False
     candidate = Path(text.replace("\\", "/"))
     if not candidate.is_absolute():
         candidate = cwd / candidate
-    candidate = Path(os.path.normpath(str(candidate)))
-    root = _approved_root(candidate)
-    return root is not None and not _is_tooling_repository(candidate)
+    normalized = Path(os.path.normpath(str(candidate)))
+    resolved = _resolve_target(candidate)
+    for path in (resolved, normalized):
+        root = _approved_root(path)
+        if root is not None and not _is_tooling_repository(path):
+            return True
+    return False
 
 
 def _refusal(path: str) -> str:
-    if "approvals" in path.replace("\\", "/").split("/"):
+    if "approvals" in [part.lower() for part in path.replace("\\", "/").split("/")]:
         return (
             f"ea-skills: refused a write into {path}. governance-log/approvals/ holds the approval "
             "records that seal the approved zone, and only `easkills promote` writes them -- a record "
@@ -153,12 +170,11 @@ def _tokens(segment: str, powershell: bool) -> list[str]:
 
 # `easkills promote` anywhere in a segment's raw text -- the wrapper by name or path, an
 # `.exe`, a quoted path (`& "C:\...\easkills.exe" promote`), `python -m easkills promote`,
-# and every wrapper around them (`bash -c "..."`, `env`, `time`, `uv run`, `cmd /c`, the
-# PowerShell call operator). Read off the text rather than the tokens on purpose: a token
-# parser recognises the wrappers it was taught, and the one it was not taught is a
-# promotion nobody is asked about. The price is that `echo "easkills promote"` is asked
-# about too -- one unnecessary prompt, where the other error is a sign-off nobody gave.
-PROMOTE = re.compile(r"(?<![\w.-])easkills(?:\.exe)?[\"']?\s+promote(?![\w-])", re.IGNORECASE)
+# quoted/escaped subcommand (`easkills "promote"`), and every wrapper around them.
+PROMOTE = re.compile(
+    r"(?<![\w.-])easkills(?:\.exe)?[\"']?\s+[\"']?\\?p[`\\]?r[`\\]?o[`\\]?m[`\\]?o[`\\]?t[`\\]?e[\"']?(?![\w-])",
+    re.IGNORECASE,
+)
 ROOT_FLAG = re.compile(r"--root(?:=|\s+)(\"[^\"]+\"|'[^']+'|[^\s\"';&|]+)")
 
 
@@ -185,7 +201,7 @@ def _promote_arguments(tokens: list[str], depth: int = 0) -> list[str] | None:
     that string only, so a flag outside the quotes never counts as promote's.
     """
     for index, token in enumerate(tokens):
-        if token == "promote" and index and EASKILLS.search(tokens[index - 1].strip("\"'")):
+        if token.strip("\"'") == "promote" and index and EASKILLS.search(tokens[index - 1].strip("\"'")):
             arguments: list[str] = []
             for argument in tokens[index + 1:]:
                 if argument and set(argument) <= set("();<>|&"):
@@ -211,6 +227,10 @@ def _split(text: str, posix: bool) -> list[str] | None:
 
 def _moves_nothing(segment: str, powershell: bool) -> bool:
     """True only when `--dry-run` or a help flag is an argument of `promote` itself."""
+    # Command substitutions or multiple promote invocations in one segment can hide a
+    # real promotion alongside a dry run -- fail closed and ask the person.
+    if "$(" in segment or "`" in segment or len(PROMOTE.findall(segment)) > 1:
+        return False
     tokens = _split(segment, posix=not powershell)
     arguments = _promote_arguments(tokens) if tokens else None
     if not arguments:
@@ -220,12 +240,29 @@ def _moves_nothing(segment: str, powershell: bool) -> bool:
         if skip:
             skip = False
             continue
+        if argument == "--":
+            break
         if argument in VALUED:
             skip = True
             continue
         if NOTHING_MOVES.fullmatch(argument):
             return True
     return False
+
+
+def _unquote_redirect(raw: str, powershell: bool) -> str:
+    tokens = _tokens(raw, powershell)
+    return tokens[0] if len(tokens) == 1 else raw.strip().strip("\"'")
+
+
+def _ps_param_match(token: str) -> str | None:
+    low = token.lower()
+    if not low.startswith("-"):
+        return None
+    for param in PS_PATH_PARAMS:
+        if param.startswith(low) and len(low) >= 4:
+            return param
+    return None
 
 
 def shell_targets(command: str, powershell: bool) -> list[str]:
@@ -239,8 +276,10 @@ def shell_targets(command: str, powershell: bool) -> list[str]:
         if not tokens:
             continue
         for match in REDIRECT.finditer(segment):
-            targets.append(match.group(1))
-        name = tokens[0].lower().rsplit("/", 1)[-1]
+            targets.append(_unquote_redirect(match.group(1), powershell))
+        if powershell and tokens[0] == "&" and len(tokens) > 1:
+            tokens = tokens[1:]
+        name = re.split(r"[/\\]", tokens[0].lower())[-1].removesuffix(".exe")
         args = tokens[1:]
         if powershell:
             named: list[tuple[str, str]] = []
@@ -248,8 +287,16 @@ def shell_targets(command: str, powershell: bool) -> list[str]:
             index = 0
             while index < len(args):
                 token = args[index]
-                if token.lower() in PS_PATH_PARAMS and index + 1 < len(args):
-                    named.append((token.lower(), args[index + 1]))
+                if token.startswith("-") and ":" in token:
+                    flag, _, value = token.partition(":")
+                    matched = _ps_param_match(flag)
+                    if matched and value:
+                        named.append((matched, value))
+                    index += 1
+                    continue
+                matched = _ps_param_match(token)
+                if matched and index + 1 < len(args):
+                    named.append((matched, args[index + 1]))
                     index += 2
                     continue
                 if not token.startswith("-"):
@@ -259,27 +306,65 @@ def shell_targets(command: str, powershell: bool) -> list[str]:
                 targets += [value for _, value in named] + positional
             elif name in PS_WRITE_DEST:
                 destinations = [value for param, value in named if param == "-destination"]
-                targets += destinations or positional[1:2]
+                if destinations:
+                    targets += destinations
+                elif any(param in ("-path", "-literalpath") for param, _ in named):
+                    targets += positional[:1]
+                else:
+                    targets += positional[1:2]
             continue
-        operands = [token for token in args if not token.startswith("-")]
-        if name == "git" and args[:1] in (["mv"], ["rm"]):
-            targets += [token for token in args[1:] if not token.startswith("-")]
+        operands: list[str] = []
+        target_dirs: list[str] = []
+        index = 0
+        while index < len(args):
+            token = args[index]
+            if name in ("cp", "mv", "install") and token in ("-t", "--target-directory") and index + 1 < len(args):
+                target_dirs.append(args[index + 1])
+                index += 2
+                continue
+            if name in ("cp", "mv", "install") and token.startswith("--target-directory="):
+                target_dirs.append(token.split("=", 1)[1])
+                index += 1
+                continue
+            if not token.startswith("-"):
+                operands.append(token)
+            index += 1
+        if name == "git":
+            sub_idx = 0
+            while sub_idx < len(args) and args[sub_idx].startswith("-"):
+                flag = args[sub_idx]
+                sub_idx += 2 if flag in ("-C", "-c", "--git-dir", "--work-tree") else 1
+            if sub_idx < len(args) and args[sub_idx] in ("mv", "rm"):
+                targets += [token for token in args[sub_idx + 1:] if not token.startswith("-")]
         elif name in WRITE_ANY:
             targets += operands
-        elif name in WRITE_LAST and operands:
-            targets.append(operands[-1])
-        elif name in IN_PLACE and any(token.startswith(IN_PLACE[name]) for token in args):
+        elif name in WRITE_LAST:
+            targets += target_dirs
+            if operands and not target_dirs:
+                targets.append(operands[-1])
+        elif name in IN_PLACE and any(
+            token == "--in-place"
+            or token.startswith("--in-place=")
+            or (token.startswith("-") and not token.startswith("--") and "i" in token[1:])
+            for token in args
+        ):
             targets += operands
     return targets
 
 
-def _root_argument(segment: str, cwd: Path) -> Path:
-    """The repository a `promote` segment acts on: its `--root`, else the working directory."""
-    match = ROOT_FLAG.search(segment)
-    if match is None:
-        return cwd
-    value = match.group(1).strip("\"'").replace("\\", "/")
-    return Path(os.path.normpath(str(cwd / value)))
+def _root_arguments(segment: str, cwd: Path) -> list[Path]:
+    """Every `--root` target in a `promote` segment (or ``[cwd]`` when omitted)."""
+    matches = ROOT_FLAG.findall(segment)
+    if not matches:
+        return [cwd]
+    roots: list[Path] = []
+    for raw in matches:
+        value = raw.strip("\"'").replace("\\", "/")
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            candidate = cwd / candidate
+        roots.append(_resolve_target(candidate))
+    return roots
 
 
 def promotion(payload: dict) -> str | None:
@@ -298,7 +383,7 @@ def promotion(payload: dict) -> str | None:
     for segment in SEGMENT_SPLIT.split(command):
         if not _promote_segment(segment) or _moves_nothing(segment, powershell=tool == "PowerShell"):
             continue
-        if not _is_tooling_repository(_root_argument(segment, cwd) / "model"):
+        if any(not _is_tooling_repository(root / "model") for root in _root_arguments(segment, cwd)):
             return ASK
     return None
 

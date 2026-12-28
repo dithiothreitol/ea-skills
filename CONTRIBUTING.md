@@ -166,7 +166,7 @@ decoration, so the test suite enforces the pattern:
   expected-codes list in the matching test module.
 
 **2. Generated artifacts regenerate in the same commit.** Every schema under `schema/`
-(`python -m easkills gen-schema` — all fifteen are freshness-tested) and the example's
+(`python -m easkills gen-schema` — all sixteen are freshness-tested) and the example's
 generated documentation (`python -m easkills docs --root eval/example`, i.e.
 `eval/example/docs/`) are committed *and* freshness-checked — a stale artifact fails
 CI, so regenerate alongside the change that invalidated it.
@@ -191,16 +191,16 @@ way an adopter would -- copy the file to `model/staging/`, edit, `promote --appr
 test that copies the example to provoke a rule copies it without its approvals (see
 `tests/test_seal.py`), because a mutated copy is a tampering by design.
 
-**5. Never edit the oracle to make something pass.** `oracle/` is vendored,
+**6. Never edit the oracle to make something pass.** `oracle/` is vendored,
 hash-pinned primary-source data. Re-pinning (`pin-oracle`) is only for deliberate,
 reviewed upgrades (e.g. a newer Archi revision), never for silencing `ORACLE001`.
 
-**6. Determinism is a feature.** Outputs are byte-stable: same input, same bytes.
+**7. Determinism is a feature.** Outputs are byte-stable: same input, same bytes.
 Write generated files with `newline="\n"`; no wall-clock timestamps in artifacts
 (dates derive from model content); stable sort orders everywhere. There are tests
 that will catch you.
 
-**7. Colour is display, never data.** Terminal styling goes through `easkills/ui.py`
+**8. Colour is display, never data.** Terminal styling goes through `easkills/ui.py`
 and must degrade to the exact plain text in pipes and CI. Never branch logic on
 whether styling is active.
 

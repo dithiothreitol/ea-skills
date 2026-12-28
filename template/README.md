@@ -22,6 +22,9 @@ python -m easkills intake-redact --root . --file facts/sources-private/interview
 ```bash
 python -m easkills intake-csv --root . --file inventory.csv       # spreadsheet -> citable source
 python -m easkills intake-doc --root . --file policy.pdf          # PDF/Word/PowerPoint/Excel -> citable source
+python -m easkills intake-datacontract --root . --file contract.odcs.yaml  # ODCS/dbt/JSON Schema/SQL DDL -> citable source
+python -m easkills intake-api --root . --file openapi.yaml                # OpenAPI/AsyncAPI -> citable source
+python -m easkills intake-bpmn --root . --file process.bpmn --stage       # BPMN 2.0 XML -> citable source (+ staging)
 python -m easkills import     --root . --file export.xml          # Archi/Open Exchange -> staging
 ```
 
@@ -44,9 +47,13 @@ python -m easkills validate --root . --zone approved  # the published model
 ```bash
 python -m easkills compile  --root . --zone approved  # -> build/model.xml
 python -m easkills docs     --root .                  # -> docs/ (AD + SVG views)
+python -m easkills portal   --root .                  # -> build/portal/ (offline interactive HTML portal)
 python -m easkills render   --root .                  # views only
 python -m easkills validate-gov --root .              # standards + governance log gate
 python -m easkills rtm      --root . --out rtm.csv    # requirement traceability, for a spreadsheet
+python -m easkills crud-matrix --root . --out crud.csv  # Accessor x DataObject CRUD matrix & Systems of Record
+python -m easkills interfaces  --root . --out icd.csv   # Integration Control Document (ICD) catalog
+python -m easkills arb-pack    --root . --scope <id> --as-of <date>   # ARB / HLD decision pack
 python -m easkills glossary --root . --out glossary.md   # the entity table as a glossary
 ```
 
@@ -86,6 +93,11 @@ python -m easkills readiness --root . --zone staging     # including proposals
 ```bash
 python -m easkills pin-reference --root . --reference <name>   # after dropping a pack in
 python -m easkills align --root .                              # covered / partial / gap / out-of-scope
+```
+
+```bash
+python -m easkills doctor --root .              # check environment, pins, seal
+python -m easkills install-git-hooks --root .   # host-agnostic git pre-commit guard & gates
 ```
 
 **Turn findings into staged work** — skeletons only; the words are yours to write.
@@ -144,6 +156,7 @@ no document, which is the right answer when the regulation does not apply to you
 | `landscape/` | Architecture landscape partitioned by scope: `strategic/`, `segments/`, `capabilities/`. Baseline, transition and target states are modelled as ArchiMate plateaus inside the model, not as copies of it. |
 | `reference/` | Reference architectures this model is measured against: one directory per model, hash-pinned taxonomy plus your own `mappings.yaml`. Licensed content lives here, under your licence — see `reference/README.md`. |
 | `standards/` | Standards information base. One file per standard, carrying its type (legal / industry / organisational) and lifecycle state (proposed, trial, active, deprecated, retired). |
+| `org/teams.yaml` | Optional organisational ownership catalog: declared teams, emails and aliases. When present, `validate` flags unrecognised `owner`/`businessOwner`/`technicalOwner`/`dataSteward` values (`GOV006`). |
 | `services/` | Architecture-service catalog (AD-10): one offering per file with owner, fulfilment path and SLA. |
 | `governance-log/requests/` | Demand ledger: who asked for which offering, with evidenced fulfilment. Demand feeds the staleness review queue. |
 | `requirements/` | Architecture requirements. |

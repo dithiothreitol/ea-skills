@@ -19,9 +19,16 @@
 # tooling promises no code execution from content (SECURITY.md); this is where that holds.
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+if command -v cygpath >/dev/null 2>&1; then
+  root_py=$(cygpath -w "$root" 2>/dev/null || printf '%s' "$root")
+else
+  root_py=$root
+fi
 
-for py in ${EASKILLS_PYTHON:-} python3 python; do
-  if "$py" -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
+run_with() {
+  py=$1
+  shift
+  if "$py" -P -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
     exec "$py" -P -c '
 import sys
 root = sys.argv.pop(1)
@@ -36,8 +43,19 @@ except ImportError as exc:
 from easkills.cli import main
 sys.argv[0] = "easkills"
 sys.exit(main())
-' "$root" "$@"
+' "$root_py" "$@"
   fi
+}
+
+if [ -n "${EASKILLS_PYTHON:-}" ]; then
+  run_with "$EASKILLS_PYTHON" "$@"
+fi
+if [ -n "${VIRTUAL_ENV:-}" ]; then
+  [ -x "$VIRTUAL_ENV/Scripts/python.exe" ] && run_with "$VIRTUAL_ENV/Scripts/python.exe" "$@"
+  [ -x "$VIRTUAL_ENV/bin/python" ] && run_with "$VIRTUAL_ENV/bin/python" "$@"
+fi
+for py in python3 python; do
+  run_with "$py" "$@"
 done
 
 echo "easkills: no Python 3.11+ found (tried ${EASKILLS_PYTHON:+$EASKILLS_PYTHON, }python3, python). Set EASKILLS_PYTHON to an interpreter that has pyyaml, jsonschema and lxml installed." >&2

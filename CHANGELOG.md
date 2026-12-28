@@ -5,6 +5,85 @@ All notable changes to this project are documented here. The format follows
 project's build phases (design log with per-decision rationale:
 [BLUEPRINT §8a](docs/BLUEPRINT.md)).
 
+## [0.24.0] — 2026-12-28 — multi-host, data & solution architecture, interactive portal
+
+A major capability and hardening release: native multi-host and Windows portability,
+P0/P1 gate and security hardening, ArchiMate 3.2 relationship-attribute semantics, data
+architecture (CRUD, data contracts), target-state roadmaps with `plateauOverrides`,
+ARB/HLD packs with ABB→SBB inheritance, APM/TCO rollups, ICD & OpenAPI/AsyncAPI tooling,
+Shadow IT discovery, BPMN 2.0 intake, organisational ownership catalogs (`org/teams.yaml`),
+OKR tracking, and a zero-CDN interactive offline HTML portal. Skill catalog grows to 28
+(`ea-data`, `ea-roadmap`); rule catalogue grows to 177 (`REL004`–`REL006`, `RDY013`–`RDY015`,
+`GOV006`); generated schemas grow to 16 (`schema/org.schema.json`).
+
+### Added
+
+- **Multi-host portability & host-agnostic enforcement** (`docs/MULTI-HOST.md`):
+  - Native Windows wrappers (`bin/easkills.cmd`, `bin/easkills.ps1`) and editable console
+    entry point (`easkills = "easkills.cli:main"` in `pyproject.toml`).
+  - `install-git-hooks` (`easkills/githooks.py`): installs a host-agnostic git `pre-commit`
+    hook enforcing the approved-zone seal (`APR001`–`APR003`) and running the owning gates
+    on staged governed files regardless of which editor or agent edited them.
+  - `serve` (MCP): protocol version negotiation across `2024-11-05`–`2025-11-25` (gating
+    `annotations`, `structuredContent` and `title` to the negotiated revision), paginated
+    `resources/list`, `$EASKILLS_ROOT` resolution, line-size cap, and 30 read-only tools
+    (adding `crud_matrix`, `interfaces`, `arb_pack`).
+- **Data architecture & ArchiMate 3.2 semantics (Phase 10A)** (`easkills/data_arch.py`,
+  skill `ea-data`):
+  - First-class ArchiMate 3.2 relationship attributes (`accessType`, `modifier`,
+    `isDirected`) validated by schema, compiled to XSD-clean Open Exchange XML, preserved
+    by `import`, and traversed forward on `Write`/`ReadWrite` in `impact`.
+  - Semantic rules `REL004` (junction degree, type consistency and end-to-end matrix
+    legality), `REL005` (`Specialization` cycles and forbidden self-loops), and `REL006`
+    (relationship-type-specific attributes used on the wrong relationship type), plus
+    undirected vs directed `Association` handling in `REL003`.
+  - `crud-matrix` (Accessor × `DataObject` matrix, `systemOfRecord`, `split-brain-master-data`
+    and `unwritten-data-object` debt smells), `intake-datacontract` (ODCS, dbt `schema.yml`,
+    JSON Schema, SQL DDL), `check --datacontract`, and data readiness rules `RDY013`–`RDY015`.
+- **Roadmaps, Solution Architecture, APM/TCO & API contracts (Phase 10B)**
+  (`easkills/solution.py`, skill `ea-roadmap`):
+  - `plateauOverrides` on `Plateau` elements surfaced in `diff --plateau`, `roadmap`,
+    `arb-pack`, and the new `render --roadmap` deterministic timeline SVG (`roadmap.svg`).
+  - `arb-pack --scope <id>` (English and Polish `--lang pl`) and ABB→SBB obligation
+    inheritance across `context`, `rtm`, and `arb-pack`.
+  - Opt-in APM/TCO rollups (`annualRunCost`, `licenseModel`, `contractRenewalDate`,
+    `functionalFit`, `technicalFit`, `sixRDisposition`) in `kpi` and `docs`, plus
+    `apm-disposition-mismatch` and `shared-database-integration` debt smells.
+  - `interfaces` (Integration Control Document / ICD catalog with CSV/Markdown export and
+    trust-zone crossings), `intake-api` (OpenAPI 3.x / Swagger 2.0 / AsyncAPI 2.x–3.x),
+    `check --openapi`, and `delta --saas-export <csv>` Shadow IT discovery.
+- **Interactive offline HTML portal, BPMN 2.0 intake, Org catalog & OKRs (Phase 10C)**:
+  - `portal` (`easkills/portal.py`) and interactive SVG mode (`render.render_view(..., interactive=True)`):
+    builds a self-contained, zero-CDN, byte-stable bundle (`build/portal/index.html`,
+    `style.css`, `app.js`, `data.json`, `views/*.svg`) with clickable diagram nodes,
+    provenance inspector drawer, impact/exposure path highlighting, capability heatmap
+    switcher, TIME 2×2 portfolio, faceted explorer, ICD, CRUD, RTM, roadmap, debt and
+    glossary tabs (English and Polish `--lang pl`).
+  - `intake-bpmn` (`easkills/bpmn.py`): converts BPMN 2.0 XML (`<definitions>`) into a
+    SHA-256-pinned citable source document, with optional `--stage` emitting a skeletal
+    ArchiMate staging proposal (`BusinessRole`, `BusinessActor`, `BusinessProcess`,
+    `BusinessEvent`, `Assignment`, `Triggering` collapsing through gateways) citing verbatim
+    rows.
+  - Optional organisational ownership catalog `org/teams.yaml` (`easkills/org.py`,
+    `schema/org.schema.json`, rule `GOV006`): when present, flags unrecognised `owner`,
+    `businessOwner`, `technicalOwner` or `dataSteward` values; completely silent when absent.
+  - Opt-in OKR tracking on `Goal`/`Outcome` (`targetValue`, `currentValue`, `targetDate`,
+    `kpiUnit`) surfaced in `kpi`, `metrics.schema.json`, and `portal`.
+
+### Fixed
+
+- **P0/P1 gate, security and portability hardening** (`tests/test_p0_hardening.py`,
+  `tests/test_v024_multihost_and_p1.py`):
+  - Promotion gate now validates merged files with `strict_files=True`, blocking cross-filename
+    duplicate approved ids (`ID001`) before anything moves.
+  - Hardened `ea.config.yaml` error reporting across `validate`, `doctor`, and CLI,
+    refusal on corrupt/unreadable YAML, oracle pin verification on MCP `resources/read`,
+    CSV formula-injection neutralization, path containment checks, and `diff --ref`
+    tracking of stakeholders and concerns.
+  - Kept `properties.lifecycle` open (non-enum string with recommended values in schema
+    description) so repositories with custom labels such as `contested` or `production`
+    remain valid.
+
 ## [0.23.3] — 2026-11-11 — every case, one run
 
 Phase 9's first exit criterion, met: every host-eval case passed in three of three runs, in

@@ -102,7 +102,11 @@ def doctor(root: Path | None) -> list[Check]:
             continue
         if installed != pinned:
             drift.append(f"{name} {installed} (pinned {pinned})")
-    if missing:
+    if not pins:
+        checks.append(
+            Check("dependencies", "warn", f"constraints file not found at {CONSTRAINTS}; pinned closure unchecked")
+        )
+    elif missing:
         checks.append(
             Check("dependencies", "fail", f"missing: {', '.join(missing)} -- {sys.executable} -m pip install --require-hashes -r {CONSTRAINTS}")
         )
@@ -143,6 +147,10 @@ def doctor(root: Path | None) -> list[Check]:
         checks.append(Check("git", "ok" if git else "warn", git or "not found -- the commit is the approval record"))
         return checks
 
+    if not root.is_dir():
+        checks.append(Check("repository", "fail", f"{root} does not exist or is not a directory"))
+        return checks
+
     if not git:
         checks.append(Check("git", "warn", "not found -- the commit is the approval record, and the end-of-turn gate check compares with HEAD"))
     else:
@@ -151,42 +159,46 @@ def doctor(root: Path | None) -> list[Check]:
             Check("git", "ok" if inside.returncode == 0 else "warn", "a git repository" if inside.returncode == 0 else "not a git repository -- `git init` and a first commit")
         )
 
-    config = dsl.load_config(root)
-    required = config.get("toolingVersion")
-    if not required:
-        checks.append(Check("toolingVersion", "warn", "not set -- `easkills init` writes it; pin the release this content is written for"))
+    config, config_error = dsl.load_config_checked(root)
+    if config_error:
+        checks.append(Check("toolingVersion", "fail", config_error))
     else:
-        needed, running = _version_tuple(required), _version_tuple(__version__)
-        if needed is None:
-            checks.append(Check("toolingVersion", "fail", f"{required!r} is not a version (SCHEMA002)"))
-        elif needed > running:
-            checks.append(Check("toolingVersion", "fail", f"the repository needs {required}; this is {__version__} -- upgrade"))
-        elif needed < running:
-            checks.append(
-                Check(
-                    "toolingVersion",
-                    "ok",
-                    f"written for {required}, read by {__version__} -- the CHANGELOG's 'Upgrading' sections "
-                    "between the two say what got stricter; raise toolingVersion once the repository is clean",
-                )
-            )
+        required = config.get("toolingVersion")
+        if not required:
+            checks.append(Check("toolingVersion", "warn", "not set -- `easkills init` writes it; pin the release this content is written for"))
         else:
-            checks.append(Check("toolingVersion", "ok", f"{required}, this release"))
+            needed, running = _version_tuple(required), _version_tuple(__version__)
+            if needed is None:
+                checks.append(Check("toolingVersion", "fail", f"{required!r} is not a version (SCHEMA002)"))
+            elif needed > running:
+                checks.append(Check("toolingVersion", "fail", f"the repository needs {required}; this is {__version__} -- upgrade"))
+            elif needed < running:
+                checks.append(
+                    Check(
+                        "toolingVersion",
+                        "ok",
+                        f"written for {required}, read by {__version__} -- the CHANGELOG's 'Upgrading' sections "
+                        "between the two say what got stricter; raise toolingVersion once the repository is clean",
+                    )
+                )
+            else:
+                checks.append(Check("toolingVersion", "ok", f"{required}, this release"))
 
     from . import seal
 
-    if not seal.approved_files(root):
-        checks.append(Check("seal", "ok", "the approved zone is empty"))
-    elif not seal.record_files(root):
-        checks.append(Check("seal", "warn", "not sealed -- `easkills promote --seal-existing --approved-by <who> --as-of <date>`"))
-    else:
+    records = seal.record_files(root)
+    approved = seal.approved_files(root)
+    if records:
         problems = [f for f in seal.check_seal(root)]
-        records = len(seal.record_files(root))
         checks.append(
             Check(
                 "seal",
                 "fail" if problems else "ok",
-                f"{len(problems)} approved file(s) or record(s) fail APR001-APR003 -- run `easkills validate`" if problems else f"sealed by {records} record(s), every approved file vouched for",
+                f"{len(problems)} approved file(s) or record(s) fail APR001-APR003 -- run `easkills validate`" if problems else f"sealed by {len(records)} record(s), every approved file vouched for",
             )
         )
+    elif not approved:
+        checks.append(Check("seal", "ok", "the approved zone is empty"))
+    else:
+        checks.append(Check("seal", "warn", "not sealed -- `easkills promote --seal-existing --approved-by <who> --as-of <date>`"))
     return checks

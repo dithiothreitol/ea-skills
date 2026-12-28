@@ -67,10 +67,13 @@ def build(root: Path, scope: str, today: date | None = None) -> ContextPack:
     focus_ids = [scope]
     if model.elements[scope].type == "Capability":
         focus_ids += sorted(
-            r.source
-            for r in model.relationships.values()
-            if r.type == "Realization" and r.target == scope and r.source in model.elements
+            {
+                r.source
+                for r in model.relationships.values()
+                if r.type in {"Realization", "Assignment"} and r.target == scope and r.source in model.elements
+            }
         )
+    focus_ids = list(dict.fromkeys(focus_ids))
     focus = [model.elements[i] for i in focus_ids]
     focus_set = set(focus_ids)
 
@@ -78,10 +81,22 @@ def build(root: Path, scope: str, today: date | None = None) -> ContextPack:
     realized_capabilities = {
         r.target
         for r in model.relationships.values()
-        if r.type == "Realization" and r.source in focus_set and r.target in model.elements
+        if r.type in {"Realization", "Assignment"} and r.source in focus_set and r.target in model.elements
         and model.elements[r.target].type == "Capability"
     }
-    binding_targets = focus_set | realized_capabilities
+    # ABB -> SBB inheritance (Phase 10B): obligations binding an ABB pattern inherited via
+    # Specialization or Realization also apply to the concrete SBB.
+    from . import solution
+
+    abb_ancestors: set[str] = set()
+    for fid in focus_ids:
+        abb_ancestors.update(solution.inherited_abb_ancestors(model, fid))
+    binding_targets = focus_set | realized_capabilities | abb_ancestors
+    bindings = [
+        e
+        for e in sorted(model.elements.values(), key=lambda e: e.id)
+        if e.applies_to and set(e.applies_to) & binding_targets
+    ]
 
     out: list[str] = [f"# EA context: {model.elements[scope].name}", ""]
     out.append(
@@ -90,7 +105,8 @@ def build(root: Path, scope: str, today: date | None = None) -> ContextPack:
     )
     out.append("")
 
-    flagged = [e for e in focus if _review_state(e, threshold, today)[0] != "fresh"]
+    freshness_scope = list({e.id: e for e in [*focus, *bindings]}.values())
+    flagged = [e for e in freshness_scope if _review_state(e, threshold, today)[0] != "fresh"]
     if flagged:
         out.append(
             "> **⚠ Freshness warning:** "
@@ -116,15 +132,15 @@ def build(root: Path, scope: str, today: date | None = None) -> ContextPack:
 
     out.append("## Binding requirements, constraints and principles")
     out.append("")
-    bindings = [
-        e
-        for e in sorted(model.elements.values(), key=lambda e: e.id)
-        if e.applies_to and set(e.applies_to) & binding_targets
-    ]
     if bindings:
         for binding in bindings:
-            bound_via = sorted(set(binding.applies_to) & binding_targets)
-            out.append(f"- **{binding.name}** ({binding.type}, `{binding.id}`; binds {', '.join(f'`{b}`' for b in bound_via)})")
+            direct = sorted(set(binding.applies_to) & (focus_set | realized_capabilities))
+            inherited = sorted(set(binding.applies_to) & abb_ancestors)
+            if direct:
+                where = f"binds {', '.join(f'`{b}`' for b in direct)}"
+            else:
+                where = f"inherited from ABB {', '.join(f'`{b}`' for b in inherited)}"
+            out.append(f"- **{binding.name}** ({binding.type}, `{binding.id}`; {where})")
             if binding.documentation:
                 out.append(f"  {binding.documentation.strip()}")
     else:
@@ -169,10 +185,12 @@ def build(root: Path, scope: str, today: date | None = None) -> ContextPack:
         out.append("*No relationships beyond this scope.*")
     out.append("")
 
+    from . import correspond
+
     decisions = [
         d
         for d in sorted(governance.decisions.values(), key=lambda d: d.id)
-        if set(d.related_elements) & binding_targets
+        if d.status in correspond.STANDING_DECISION_STATUSES and set(d.related_elements) & binding_targets
     ]
     out.append("## Decisions that apply here")
     out.append("")

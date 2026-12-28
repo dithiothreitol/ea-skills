@@ -22,6 +22,7 @@ is sensitive is a judgement, and the map is where that judgement is written down
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,7 +54,7 @@ def load_map(path: Path) -> list[tuple[str, str]]:
         raise RedactError(f"{path} does not exist")
     try:
         data = dsl.load_yaml(path.read_text(encoding="utf-8"))
-    except dsl.YAML_ERRORS as exc:
+    except (OSError, UnicodeDecodeError, *dsl.YAML_ERRORS) as exc:
         raise RedactError(f"cannot read the replacement map: {exc}") from None
     rules = data.get("replacements") if isinstance(data, dict) else None
     if not isinstance(rules, list) or not rules:
@@ -65,15 +66,19 @@ def load_map(path: Path) -> list[tuple[str, str]]:
         replace = rule.get("replace", "")
         if not isinstance(replace, str):
             raise RedactError(f"replacement {number}: `replace` must be a string")
-        if rule["find"] in replace:
+        find_nfc = unicodedata.normalize("NFC", rule["find"])
+        replace_nfc = unicodedata.normalize("NFC", replace)
+        if find_nfc in replace_nfc:
             raise RedactError(f"replacement {number} puts back what it removes ({rule['find']!r} is in its replacement)")
-        out.append((rule["find"], replace))
+        out.append((find_nfc, replace_nfc))
     return out
 
 
 def redact(source: Path, mapping: Path, out: Path, overwrite: bool = False) -> RedactReport:
     if not source.is_file():
         raise RedactError(f"{source} does not exist")
+    if source.resolve() == out.resolve():
+        raise RedactError(f"refusing to overwrite the original source in place: {source}")
     if source.suffix.lower() not in TEXT_SUFFIXES:
         raise RedactError(
             f"{source.name}: redaction works on text sources ({', '.join(sorted(TEXT_SUFFIXES))}); convert a "
@@ -85,9 +90,9 @@ def redact(source: Path, mapping: Path, out: Path, overwrite: bool = False) -> R
             "never silently replaces evidence a fact may already cite"
         )
     raw = source.read_bytes()
-    # One newline convention before any rule runs: a `find` written with \n must match a
-    # transcript saved with \r\n, or a name split across a line break is committed.
-    text = raw.decode("utf-8").replace("\r\n", "\n")
+    # One newline convention and NFC form before any rule runs: a `find` written in NFC
+    # with \n must match a transcript saved in NFD (macOS) or with \r\n / \r.
+    text = unicodedata.normalize("NFC", raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
     rules = load_map(mapping)
     total = 0
     unmatched: list[int] = []

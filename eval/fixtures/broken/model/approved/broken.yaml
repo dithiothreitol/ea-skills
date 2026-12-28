@@ -99,6 +99,16 @@ elements:
       - file: facts/sources/notes.md
         quote: Order records are held by the finance system
 
+  # --- GOV006: owner not listed in org/teams.yaml -----------------------------------
+  - id: unlisted-owner
+    type: BusinessRole
+    name: Unlisted Owner Role
+    owner: ghost-team@example.test
+    lastReviewed: 2026-07-20
+    provenance:
+      - file: facts/sources/notes.md
+        quote: Order records are held by the finance system
+
   # --- GOV003: unparseable review date ----------------------------------------------
   - id: bad-date
     type: BusinessRole
@@ -260,6 +270,38 @@ elements:
     provenance:
       - fact: fact-portal-references-orders
 
+  # --- REL004: junction mixing Serving and Flow -------------------------------------
+  - id: junc-mixed
+    type: Junction
+    name: Mixed Junction
+    owner: infra@example.test
+    lastReviewed: 2026-07-20
+    provenance:
+      - file: facts/sources/notes.md
+        quote: The primary data centre hosts two application servers
+
+  # --- RDY013 + RDY015: triggers data architecture readiness checks on `data-order` -
+  - id: bo-order
+    type: BusinessObject
+    name: Business Order
+    owner: finance@example.test
+    lastReviewed: 2026-07-20
+    provenance:
+      - file: facts/sources/notes.md
+        quote: Order records are held by the finance system
+
+  - id: data-stewarded
+    type: DataObject
+    name: Stewarded Order Record
+    owner: finance@example.test
+    lastReviewed: 2026-07-20
+    properties:
+      dataClassification: internal
+      dataSteward: data-steward@example.test
+    provenance:
+      - file: facts/sources/notes.md
+        quote: Order records are held by the finance system
+
 relationships:
   # --- REL001: DataObject -> BusinessActor permits Association only ------------------
   - id: rel-illegal
@@ -316,6 +358,50 @@ relationships:
     type: Association
     source: app-finance
     target: actor-customer
+    provenance:
+      - file: facts/sources/notes.md
+        quote: Order records are held by the finance system
+
+  # --- REL004: junction mixing relationship types -----------------------------------
+  - id: rel-junc-in
+    type: Serving
+    source: node-a
+    target: junc-mixed
+    provenance:
+      - file: facts/sources/notes.md
+        quote: The primary data centre hosts two application servers
+  - id: rel-junc-out
+    type: Flow
+    source: junc-mixed
+    target: node-b
+    provenance:
+      - file: facts/sources/notes.md
+        quote: two application servers that mirror each other
+
+  # --- REL005: self-loop on Serving -------------------------------------------------
+  - id: rel-self-loop
+    type: Serving
+    source: node-a
+    target: node-a
+    provenance:
+      - file: facts/sources/notes.md
+        quote: The primary data centre hosts two application servers
+
+  # --- REL006: accessType placed on non-Access relationship -------------------------
+  - id: rel-bad-attr
+    type: Serving
+    source: node-a
+    target: app-finance
+    accessType: Read
+    provenance:
+      - file: facts/sources/notes.md
+        quote: The primary data centre hosts two application servers
+
+  # --- Realization for stewarded DataObject (keeps data-stewarded & bo-order clean) -
+  - id: rel-data-stewarded-realizes-bo
+    type: Realization
+    source: data-stewarded
+    target: bo-order
     provenance:
       - file: facts/sources/notes.md
         quote: Order records are held by the finance system

@@ -77,12 +77,15 @@ BASELINE_PATH = HARNESS_DIR / "baseline.json"
 # the baseline comparison flagged the drop. A domain that cannot exist, so a harness record
 # is never mistaken for a person's decision.
 SIGNER = "golden-set-harness@ea-skills.invalid"
+# Fixed measurement date matching the lastReviewed date given to the modelling phase so
+# promotion and staleness never drift with the wall clock.
+AS_OF = "2026-08-06"
 
 
 def promote(scratch: Path, today: str | None = None) -> subprocess.CompletedProcess:
     """The promotion every run ends with, signed the way promotion now has to be."""
     return easkills(
-        "promote", "--root", str(scratch), "--approved-by", SIGNER, "--as-of", today or date.today().isoformat()
+        "promote", "--root", str(scratch), "--approved-by", SIGNER, "--as-of", today or AS_OF
     )
 
 
@@ -157,7 +160,7 @@ def measure_apparatus(scratch: Path, workdir: Path) -> dict[str, Any]:
 
     report = workdir / "conformance.json"
     report.unlink(missing_ok=True)  # never read a previous invocation's answer
-    easkills("conformance", "--root", str(scratch), "--json", str(report))
+    easkills("conformance", "--root", str(scratch), "--as-of", AS_OF, "--json", str(report))
     clauses: dict[str, str] = {}
     if report.is_file():
         payload = json.loads(report.read_text(encoding="utf-8"))
@@ -587,6 +590,7 @@ def main(argv: list[str] | None = None) -> int:
                 model=record["model"],
                 ok=record["ok"],
                 scores=record["scores"],
+                gates=record.get("gates") or {},
                 repairs=record["repairs"],
                 apparatus=record.get("apparatus") or {},  # absent in pre-v2 record files
                 usage=record["usage"],
@@ -596,12 +600,14 @@ def main(argv: list[str] | None = None) -> int:
             for record in records
         ]
         summary = summarise(replayed)
+        per_case_counts = [summary[c]["runs"] for c in summary]
+        inferred_runs = max(per_case_counts) if per_case_counts else args.runs
         print(render(summary, replayed[0].model if replayed else args.model))
         BASELINE_PATH.write_text(
             json.dumps(
                 {
                     "model": replayed[0].model if replayed else args.model,
-                    "runs": args.runs,
+                    "runs": inferred_runs,
                     "candidates": args.candidates,
                     "cases": summary,
                 },

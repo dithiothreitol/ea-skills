@@ -180,6 +180,7 @@ that what it *cannot* supply is impossible to miss.
 
 ```bash
 easkills propose --root <repo> --from align --as-of <date> --dry-run
+# or --from readiness to turn open readiness checkpoints into staging Constraints
 ```
 
 Drop `--dry-run` to write the skeletons. If `propose` reports that it could not write

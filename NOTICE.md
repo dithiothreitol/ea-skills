@@ -42,9 +42,10 @@ and whether a human has verified its structure against that source. See
   §105.
 * **`nist-sp-800-207/`** — NIST SP 800-207 (August 2020), Zero Trust Architecture. A U.S.
   federal government work, public domain under 17 U.S.C. §105.
-* **`knf-rek-d-2013/`** — Rekomendacja D, Uchwała nr 7/2013 Komisji Nadzoru Finansowego.
-  An official document of a Polish public authority, excluded from copyright by art. 4 of
-  the Polish Copyright Act (public law).
+* **`knf-rek-d-2013/`** — Rekomendacja D, Uchwała nr 7/2013 Komisji Nadzoru Finansowego
+  (formally repealed effective 17 January 2025 by Uchwała nr 6/2025 KNF and superseded by
+  DORA; retained for historical mapping only). An official document of a Polish public
+  authority, excluded from copyright by art. 4 of the Polish Copyright Act (public law).
 
 NIST and KNF do not endorse this repository or any product; their names identify sources.
 **MITRE ATT&CK is not shipped**: it is offered under MITRE's own terms, which are neither
@@ -61,8 +62,8 @@ be a licence breach dressed as convenience.
 
 Three typefaces bundled so that the Polish LinkedIn carousel renders identically offline:
 **Fraunces**, **Inter** and **IBM Plex Mono**, each under the SIL Open Font License 1.1.
-Copyright holders, upstream repositories and one outstanding licence obligation are named
-in [`docs/karuzela/fonts/NOTICE.md`](docs/karuzela/fonts/NOTICE.md). Nothing in `easkills/`
+Copyright holders, upstream repositories and bundled `OFL-*.txt` licence copies are in
+[`docs/karuzela/fonts/NOTICE.md`](docs/karuzela/fonts/NOTICE.md). Nothing in `easkills/`
 reads them.
 
 ## Standards implemented, not reproduced

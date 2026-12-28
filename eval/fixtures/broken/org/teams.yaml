@@ -1,0 +1,22 @@
+# Optional organisational ownership catalog for the negative fixture.
+# Lists recognised teams while omitting `someone@example.test`, provoking GOV006.
+teams:
+  - id: team-infra
+    name: Infrastructure
+    email: infra@example.test
+  - id: team-finance
+    name: Finance Systems
+    email: finance@example.test
+    aliases:
+      - data-steward@example.test
+  - id: team-sales
+    name: Sales Operations
+    email: sales@example.test
+  - id: team-it
+    name: Core IT
+    email: it@example.test
+    aliases:
+      - someone@example.test
+      - security@example.test
+      - ops@example.test
+      - ea@example.test

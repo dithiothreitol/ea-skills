@@ -4,9 +4,11 @@ description: Run and interpret the deterministic EA model validation gate. Use w
 allowed-tools:
   - Bash(easkills compile *)
   - Bash(easkills promote --dry-run *)
+  - Bash(easkills review *)
   - Bash(easkills validate *)
   - Bash(python -m easkills compile *)
   - Bash(python -m easkills promote --dry-run *)
+  - Bash(python -m easkills review *)
   - Bash(python -m easkills validate *)
 ---
 
@@ -56,8 +58,11 @@ Fix in this order -- earlier layers cause spurious findings in later ones:
 2. `ID*` / `REF*` -- identifiers and references. A dangling endpoint suppresses the
    semantic check for that relationship, so `REL001` may be hiding behind `REF001`.
 3. `PROV*` -- traceability.
-4. `GOV*` -- ownership and review metadata.
-5. `REL*`, `NAME*`, `SMELL*` -- semantics and quality.
+4. `GOV*` / `APR*` -- ownership, review metadata, and the approved-zone approval seal
+   (`APR001`–`APR003` detect unsigned edits to `model/approved/`).
+5. `REL*`, `MOT*`, `STD*`, `ISO*`, `PLAT*`, `SEC*`, `VIEW*`, `NAME*`, `SMELL*` --
+   semantics, motivation bindings, standards lifecycle, ISO 42010 loop, roadmap plateaus,
+   security hygiene, view layout hints, and quality smells.
 
 **Cap the repair loop at three iterations.** Beyond three passes, fixes stop converging;
 what follows is invented remedies and churn. If findings survive three attempts, stop and
@@ -105,7 +110,8 @@ often serving, association or flow.
 
 ## Before promoting staging to approved
 
-Run `easkills promote --dry-run --root <repo>` -- it validates the merged
+Run `easkills review --root <repo>` to inspect every staged claim beside its evidence
+(weakest first) and `easkills promote --dry-run --root <repo>` -- it validates the merged
 result by approved-zone standards, which is the actual bar. Confirm: zero errors,
 `GOV001`/`GOV002` resolved (warnings in staging, errors at the gate), every `PROV006`
 assumption either confirmed into evidence or consciously accepted, and every warning

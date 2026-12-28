@@ -148,11 +148,26 @@ def build_tree(model: dsl.Model) -> etree._ElementTree:
     _append_text(root, "name", model.name)
     _append_text(root, "documentation", model.documentation)
 
-    # Collect every property key up front: definitions are declared once per model.
+    # Collect every property key up front: definitions are declared once per model, with
+    # injective xs:ID values so keys like `foo_bar` and `foo-bar` never collide in XSD.
     definitions: dict[str, str] = {}
-    for concept in list(model.elements.values()) + list(model.relationships.values()):
-        for key in _governance_properties(concept):
-            definitions.setdefault(key, _property_definition_id(key))
+    used_prop_ids: set[str] = set()
+    all_keys = sorted(
+        {
+            key
+            for concept in list(model.elements.values()) + list(model.relationships.values())
+            for key in _governance_properties(concept)
+        }
+    )
+    for key in all_keys:
+        base = _property_definition_id(key)
+        candidate = base
+        suffix = 2
+        while candidate in used_prop_ids:
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        used_prop_ids.add(candidate)
+        definitions[key] = candidate
 
     element_ids = sorted(model.elements)
     if element_ids:
@@ -180,6 +195,12 @@ def build_tree(model: dsl.Model) -> etree._ElementTree:
             node.set("source", concept_id(relationship.source))
             node.set("target", concept_id(relationship.target))
             node.set(f"{{{XSI}}}type", relationship.type)
+            if relationship.type == "Access" and relationship.access_type:
+                node.set("accessType", relationship.access_type)
+            if relationship.type == "Influence" and relationship.modifier:
+                node.set("modifier", relationship.modifier)
+            if relationship.type == "Association" and relationship.is_directed is not None:
+                node.set("isDirected", "true" if relationship.is_directed else "false")
             _append_text(node, "name", relationship.name)
             _append_text(node, "documentation", relationship.documentation)
             _append_properties(node, _governance_properties(relationship), definitions)
@@ -257,7 +278,8 @@ def build_tree(model: dsl.Model) -> etree._ElementTree:
 
 def validate_against_xsd(xml: bytes) -> list[str]:
     schema = oracle.exchange_schema()
-    document = etree.fromstring(xml)
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    document = etree.fromstring(xml, parser=parser)
     if schema.validate(document):
         return []
     return [f"line {e.line}: {e.message}" for e in schema.error_log]

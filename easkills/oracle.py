@@ -174,11 +174,31 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+REQUIRED_ORACLE_FILES = (
+    "archimate3_Diagram.xsd",
+    "archimate3_Model.xsd",
+    "archimate3_View.xsd",
+    "relationships-keys.xml",
+    "relationships.xml",
+    "xml.xsd",
+)
+
+
+def _xml_parser() -> etree.XMLParser:
+    return etree.XMLParser(resolve_entities=False, no_network=True)
+
+
 def verify_checksums() -> list[ChecksumResult]:
-    """Compare vendored oracle files against the pinned SHA-256 sums."""
+    """Compare vendored oracle files against the pinned SHA-256 sums.
+
+    Every required oracle file must be listed in ``SHA256SUMS``, and pin names must stay
+    inside ``oracle/`` -- a truncated or empty pin file cannot pass verification.
+    """
     if not CHECKSUMS.exists():
         raise OracleError(f"missing checksum pin file: {CHECKSUMS}")
     results: list[ChecksumResult] = []
+    seen: set[str] = set()
+    oracle_root = ORACLE_DIR.resolve()
     for line in CHECKSUMS.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
@@ -187,9 +207,19 @@ def verify_checksums() -> list[ChecksumResult]:
         name = name.strip()
         if not name:
             continue
-        path = ORACLE_DIR / name
-        actual = sha256(path) if path.exists() else ""
+        if "/" in name or "\\" in name or ".." in name:
+            results.append(ChecksumResult(name=name, expected=expected.strip(), actual=""))
+            continue
+        path = (ORACLE_DIR / name).resolve()
+        if not path.is_relative_to(oracle_root):
+            results.append(ChecksumResult(name=name, expected=expected.strip(), actual=""))
+            continue
+        seen.add(name)
+        actual = sha256(path) if path.is_file() else ""
         results.append(ChecksumResult(name=name, expected=expected.strip(), actual=actual))
+    for required in REQUIRED_ORACLE_FILES:
+        if required not in seen:
+            results.append(ChecksumResult(name=required, expected="missing pin in SHA256SUMS", actual=""))
     return results
 
 
@@ -203,7 +233,7 @@ def relationship_letters() -> dict[str, str]:
     """Letter -> short relationship type name (``v`` -> ``Serving``)."""
     if not RELATIONSHIP_KEYS_XML.exists():
         raise OracleError(f"missing oracle file: {RELATIONSHIP_KEYS_XML}")
-    root = etree.parse(str(RELATIONSHIP_KEYS_XML)).getroot()
+    root = etree.parse(str(RELATIONSHIP_KEYS_XML), parser=_xml_parser()).getroot()
     mapping: dict[str, str] = {}
     for key in root.iter("key"):
         char = key.get("char")
@@ -225,7 +255,7 @@ def _matrix() -> tuple[dict[tuple[str, str], frozenset[str]], frozenset[str], st
     if not RELATIONSHIPS_XML.exists():
         raise OracleError(f"missing oracle file: {RELATIONSHIPS_XML}")
     letters = relationship_letters()
-    root = etree.parse(str(RELATIONSHIPS_XML)).getroot()
+    root = etree.parse(str(RELATIONSHIPS_XML), parser=_xml_parser()).getroot()
     version = root.get("version", "unknown")
     table: dict[tuple[str, str], frozenset[str]] = {}
     concepts: set[str] = set()

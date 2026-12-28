@@ -20,6 +20,7 @@ is never the wall clock (the rule ``propose`` follows for the same reason).
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -91,7 +92,9 @@ def staging_files(root: Path) -> list[Path]:
     directory = dsl.zone_dir(root, "staging")
     if not directory.is_dir():
         return []
-    return sorted(p for p in directory.rglob("*") if p.is_file() and p.suffix in {".yaml", ".yml"})
+    return sorted(
+        p.resolve() for p in directory.rglob("*") if p.is_file() and p.suffix in {".yaml", ".yml"}
+    )
 
 
 def _resolve_selection(root: Path, files: list[Path] | None) -> list[Path]:
@@ -101,7 +104,7 @@ def _resolve_selection(root: Path, files: list[Path] | None) -> list[Path]:
             raise PromoteError("nothing to promote: model/staging/ has no YAML files")
         return everything
     staging_dir = dsl.zone_dir(root, "staging").resolve()
-    selected: list[Path] = []
+    selected: set[Path] = set()
     for given in files:
         path = (given if given.is_absolute() else root / given).resolve()
         if not path.is_file():
@@ -110,7 +113,9 @@ def _resolve_selection(root: Path, files: list[Path] | None) -> list[Path]:
             path.relative_to(staging_dir)
         except ValueError:
             raise PromoteError(f"not a staging file (must live under model/staging/): {given}")
-        selected.append(path)
+        if path.suffix not in {".yaml", ".yml"}:
+            raise PromoteError(f"staging file must be lowercase .yaml or .yml: {given}")
+        selected.add(path)
     return sorted(selected)
 
 
@@ -140,6 +145,8 @@ def _signature(approved_by: str | None, as_of: str | None) -> tuple[str, str]:
             "--as-of <YYYY-MM-DD>: the record says who signed and when, and its date is never "
             "taken from the clock (run with --dry-run to see the plan without signing)"
         )
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise PromoteError(f"--as-of must be a real date in YYYY-MM-DD form, got {day!r}")
     try:
         date.fromisoformat(day)
     except ValueError:

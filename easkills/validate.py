@@ -24,7 +24,7 @@ from typing import Any, Iterable
 
 from jsonschema import Draft202012Validator
 
-from . import dsl, genschema, oracle, textfold, ui
+from . import dsl, genschema, oracle, org, textfold, ui
 
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
@@ -155,17 +155,37 @@ def _quote_match(haystack_norm: str, quote_norm: str, threshold: float) -> str:
         ratio = difflib.SequenceMatcher(None, quote_norm, haystack_norm).ratio()
         return "approx" if ratio >= threshold else "missing"
     step = max(1, span // 4)
+    last_start = len(haystack_norm) - span
     best = 0.0
+    # A quarter-span stride misaligns a real quote by up to span/8 (~12.5%), capping its
+    # unaligned ratio around 0.875. When a coarse window shows a plausible match, align
+    # once to the largest matching block instead of narrowing the stride across the whole
+    # file -- keeping missing quotes strictly O(len(haystack) / step).
+    refine_floor = max(0.0, threshold - 0.18)
     matcher = difflib.SequenceMatcher()
     matcher.set_seq2(quote_norm)
-    for start in range(0, len(haystack_norm) - span + 1, step):
+    starts = list(range(0, last_start + 1, step))
+    if not starts or starts[-1] != last_start:
+        starts.append(last_start)
+    for start in starts:
         window = haystack_norm[start : start + span]
         matcher.set_seq1(window)
-        if matcher.real_quick_ratio() < threshold or matcher.quick_ratio() < threshold:
+        if matcher.real_quick_ratio() < refine_floor or matcher.quick_ratio() < refine_floor:
             continue
-        best = max(best, matcher.ratio())
+        ratio = matcher.ratio()
+        best = max(best, ratio)
         if best >= threshold:
             return "approx"
+        if ratio >= refine_floor:
+            blocks = matcher.get_matching_blocks()
+            anchor = max((b for b in blocks if b.size > 0), key=lambda b: b.size, default=None)
+            if anchor is not None and anchor.a != anchor.b:
+                aligned = max(0, min(last_start, start + anchor.a - anchor.b))
+                if aligned != start:
+                    matcher.set_seq1(haystack_norm[aligned : aligned + span])
+                    best = max(best, matcher.ratio())
+                    if best >= threshold:
+                        return "approx"
     return "approx" if best >= threshold else "missing"
 
 
@@ -198,12 +218,22 @@ def check_oracle() -> list[Finding]:
                     "Re-pin deliberately with 'python -m easkills pin-oracle' after reviewing the change.",
                 )
             )
-    version = oracle.matrix_version()
+    try:
+        version = oracle.matrix_version()
+    except (oracle.OracleError, Exception) as exc:
+        if not any(f.code == "ORACLE001" for f in findings):
+            findings.append(Finding("ORACLE001", SEVERITY_ERROR, f"cannot read relationship matrix: {exc}"))
+        return findings
     if version != "3.2":
         findings.append(
             Finding("ORACLE002", SEVERITY_WARNING, f"relationship matrix declares ArchiMate {version}, expected 3.2")
         )
-    missing = oracle.unmapped_layers()
+    try:
+        missing = oracle.unmapped_layers()
+    except (oracle.OracleError, Exception) as exc:
+        if not any(f.code == "ORACLE001" for f in findings):
+            findings.append(Finding("ORACLE001", SEVERITY_ERROR, f"cannot inspect oracle layers: {exc}"))
+        return findings
     if missing:
         findings.append(
             Finding("ORACLE003", SEVERITY_WARNING, f"concepts without a layer assignment: {', '.join(sorted(missing))}")
@@ -224,7 +254,7 @@ def check_schema(root: Path, documents: list[dsl.Document], schema: dict[str, An
             continue
         if doc.data is None:
             continue
-        for error in sorted(validator.iter_errors(doc.data), key=lambda e: list(e.absolute_path)):
+        for error in sorted(validator.iter_errors(doc.data), key=lambda e: [str(p) for p in e.absolute_path]):
             locator = "/".join(str(p) for p in error.absolute_path) or "(root)"
             findings.append(Finding("SCHEMA001", SEVERITY_ERROR, error.message, file=rel, locator=locator))
     return findings
@@ -240,6 +270,18 @@ def check_config(model: dsl.Model) -> list[Finding]:
     """
     findings: list[Finding] = []
     rel_config = dsl.CONFIG_FILENAME
+    _loaded, config_error = dsl.load_config_checked(model.root)
+    if config_error:
+        findings.append(
+            Finding(
+                "SCHEMA002",
+                SEVERITY_ERROR,
+                f"{config_error} -- falling back to defaults",
+                file=rel_config,
+                locator="(root)",
+            )
+        )
+        return findings
     hand_checked: set[str] = set()
     for key, default, minimum, maximum in (
         ("stalenessDays", 365, 1, None),
@@ -266,7 +308,7 @@ def check_config(model: dsl.Model) -> list[Finding]:
     # A key the two checks above already reported is skipped: one typo, one finding.
     for error in sorted(
         Draft202012Validator(genschema.load_config_schema()).iter_errors(model.config),
-        key=lambda e: list(e.absolute_path),
+        key=lambda e: [str(p) for p in e.absolute_path],
     ):
         locator = "/".join(str(p) for p in error.absolute_path) or "(root)"
         if locator in hand_checked:
@@ -514,6 +556,14 @@ def check_governance_metadata(model: dsl.Model, today: date | None = None) -> li
     # A malformed value is reported by check_config; use the documented default here.
     staleness_days, _problem = dsl.config_number(model.config, "stalenessDays", 365, minimum=1)
     today = today or date.today()
+    org_catalog = org.load(model.root)
+    if org_catalog.exists:
+        org_rel = org.ORG_RELATIVE.as_posix()
+        if org_catalog.parse_error:
+            findings.append(Finding("SCHEMA000", SEVERITY_ERROR, org_catalog.parse_error, file=org_rel))
+        for locator, message in org_catalog.schema_errors:
+            findings.append(Finding("SCHEMA001", SEVERITY_ERROR, message, file=org_rel, locator=locator))
+    check_org = org_catalog.exists and not org_catalog.parse_error and not org_catalog.schema_errors
 
     for element in model.elements.values():
         rel_file = _rel(model.root, element.source_path)
@@ -528,6 +578,25 @@ def check_governance_metadata(model: dsl.Model, today: date | None = None) -> li
                     concept=element.id,
                 )
             )
+        if check_org:
+            for field_name, raw_owner in (
+                ("owner", element.owner),
+                ("businessOwner", element.properties.get("businessOwner", "")),
+                ("technicalOwner", element.properties.get("technicalOwner", "")),
+                ("dataSteward", element.properties.get("dataSteward", "")),
+            ):
+                if raw_owner and not org_catalog.matches(raw_owner):
+                    findings.append(
+                        Finding(
+                            "GOV006",
+                            SEVERITY_WARNING,
+                            f"{field_name} '{raw_owner}' is not listed in {org.ORG_RELATIVE.as_posix()} -- "
+                            "add the team or alias there, or assign a recognised owner",
+                            file=rel_file,
+                            locator=element.locator,
+                            concept=element.id,
+                        )
+                    )
         if not element.last_reviewed:
             findings.append(
                 Finding(
@@ -663,7 +732,11 @@ def check_duplicate_relationships(model: dsl.Model) -> list[Finding]:
     findings: list[Finding] = []
     seen: dict[tuple[str, str, str], str] = {}
     for relationship in sorted(model.relationships.values(), key=lambda r: r.id):
-        key = (relationship.type, relationship.source, relationship.target)
+        if relationship.type == "Association" and not relationship.is_directed:
+            left, right = sorted((relationship.source, relationship.target))
+            key = (relationship.type, left, right)
+        else:
+            key = (relationship.type, relationship.source, relationship.target)
         if key in seen:
             findings.append(
                 Finding(
@@ -678,6 +751,179 @@ def check_duplicate_relationships(model: dsl.Model) -> list[Finding]:
             )
         else:
             seen[key] = relationship.id
+    return findings
+
+
+def check_junctions(model: dsl.Model) -> list[Finding]:
+    """REL004: ArchiMate 3.2 Junction semantics (type consistency, degree >= 2, end-to-end legality)."""
+    findings: list[Finding] = []
+    junctions = sorted((e for e in model.elements.values() if e.type == "Junction"), key=lambda e: e.id)
+    if not junctions:
+        return findings
+    incoming: dict[str, list[dsl.Relationship]] = {j.id: [] for j in junctions}
+    outgoing: dict[str, list[dsl.Relationship]] = {j.id: [] for j in junctions}
+    for rel in sorted(model.relationships.values(), key=lambda r: r.id):
+        if rel.target in incoming and rel.source in model.elements:
+            incoming[rel.target].append(rel)
+        if rel.source in outgoing and rel.target in model.elements:
+            outgoing[rel.source].append(rel)
+    for junction in junctions:
+        inc = incoming[junction.id]
+        out = outgoing[junction.id]
+        incident = inc + out
+        rel_file = _rel(model.root, junction.source_path)
+        if len(incident) < 2:
+            findings.append(
+                Finding(
+                    "REL004",
+                    SEVERITY_ERROR,
+                    f"Junction '{junction.id}' has {len(incident)} incident relationship(s) -- "
+                    "a junction must connect at least two relationships",
+                    file=rel_file,
+                    locator=junction.locator,
+                    concept=junction.id,
+                )
+            )
+            continue
+        rel_types = sorted({r.type for r in incident})
+        if len(rel_types) > 1:
+            findings.append(
+                Finding(
+                    "REL004",
+                    SEVERITY_ERROR,
+                    f"Junction '{junction.id}' mixes relationship types ({', '.join(rel_types)}) -- "
+                    "ArchiMate 3.2 requires all relationships attached to a junction to share one type",
+                    file=rel_file,
+                    locator=junction.locator,
+                    concept=junction.id,
+                )
+            )
+            continue
+        rel_type = rel_types[0]
+        for in_rel in inc:
+            src = model.elements.get(in_rel.source)
+            if src is None or src.type == "Junction":
+                continue
+            for out_rel in out:
+                tgt = model.elements.get(out_rel.target)
+                if tgt is None or tgt.type == "Junction":
+                    continue
+                if rel_type not in oracle.allowed_relationships(src.type, tgt.type):
+                    findings.append(
+                        Finding(
+                            "REL004",
+                            SEVERITY_ERROR,
+                            f"Junction '{junction.id}' routes {rel_type} from {src.type} '{src.id}' "
+                            f"to {tgt.type} '{tgt.id}', which is not permitted by the ArchiMate "
+                            f"{oracle.matrix_version()} relationship matrix",
+                            file=rel_file,
+                            locator=junction.locator,
+                            concept=junction.id,
+                        )
+                    )
+    return findings
+
+
+_NO_SELF_LOOP_TYPES = frozenset(
+    {"Specialization", "Realization", "Serving", "Assignment", "Composition", "Aggregation"}
+)
+
+
+def check_specialization_and_self_loops(model: dsl.Model) -> list[Finding]:
+    """REL005: Specialization must be acyclic, and structural/realization/serving/assignment edges cannot self-loop."""
+    findings: list[Finding] = []
+    spec_graph: dict[str, list[tuple[str, dsl.Relationship]]] = {}
+    for rel in sorted(model.relationships.values(), key=lambda r: r.id):
+        if rel.source not in model.elements or rel.target not in model.elements:
+            continue
+        if rel.source == rel.target and rel.type in _NO_SELF_LOOP_TYPES:
+            findings.append(
+                Finding(
+                    "REL005",
+                    SEVERITY_ERROR,
+                    f"{rel.type} self-loop on '{rel.source}' -- an element cannot have {rel.type} to itself",
+                    file=_rel(model.root, rel.source_path),
+                    locator=rel.locator,
+                    concept=rel.id,
+                )
+            )
+            continue
+        if rel.type == "Specialization":
+            spec_graph.setdefault(rel.source, []).append((rel.target, rel))
+
+    WHITE, GREY, BLACK = 0, 1, 2
+    colour: dict[str, int] = {}
+    reported: set[frozenset[str]] = set()
+
+    def walk(node: str, trail: list[str]) -> None:
+        colour[node] = GREY
+        for neighbour, rel in spec_graph.get(node, []):
+            state = colour.get(neighbour, WHITE)
+            if state == GREY:
+                cycle = trail[trail.index(neighbour) :] + [neighbour] if neighbour in trail else [node, neighbour]
+                sig = frozenset(cycle)
+                if sig not in reported:
+                    reported.add(sig)
+                    findings.append(
+                        Finding(
+                            "REL005",
+                            SEVERITY_ERROR,
+                            "Specialization closes a cycle: "
+                            + " -> ".join(cycle)
+                            + " -- specialization must form a strict hierarchy",
+                            file=_rel(model.root, rel.source_path),
+                            locator=rel.locator,
+                            concept=rel.id,
+                        )
+                    )
+            elif state == WHITE:
+                walk(neighbour, trail + [neighbour])
+        colour[node] = BLACK
+
+    for node in sorted(spec_graph):
+        if colour.get(node, WHITE) == WHITE:
+            walk(node, [node])
+    return findings
+
+
+def check_relationship_attributes(model: dsl.Model) -> list[Finding]:
+    """REL006: relationship-type-specific attributes must match their ArchiMate relationship type."""
+    findings: list[Finding] = []
+    for rel in sorted(model.relationships.values(), key=lambda r: r.id):
+        rel_file = _rel(model.root, rel.source_path)
+        if rel.access_type and rel.type != "Access":
+            findings.append(
+                Finding(
+                    "REL006",
+                    SEVERITY_WARNING,
+                    f"accessType '{rel.access_type}' is only valid on Access relationships, not {rel.type}",
+                    file=rel_file,
+                    locator=rel.locator,
+                    concept=rel.id,
+                )
+            )
+        if rel.modifier and rel.type != "Influence":
+            findings.append(
+                Finding(
+                    "REL006",
+                    SEVERITY_WARNING,
+                    f"modifier '{rel.modifier}' is only valid on Influence relationships, not {rel.type}",
+                    file=rel_file,
+                    locator=rel.locator,
+                    concept=rel.id,
+                )
+            )
+        if rel.is_directed is not None and rel.type != "Association":
+            findings.append(
+                Finding(
+                    "REL006",
+                    SEVERITY_WARNING,
+                    f"isDirected is only valid on Association relationships, not {rel.type}",
+                    file=rel_file,
+                    locator=rel.locator,
+                    concept=rel.id,
+                )
+            )
     return findings
 
 
@@ -950,20 +1196,21 @@ def check_views(model: dsl.Model) -> list[Finding]:
         rel_file = _rel(model.root, view.source_path)
         included = set(view.include)
         order = view.layout.get("order") if isinstance(view.layout, dict) else None
-        stray = [e for e in order or [] if e not in included]
+        order_items = [str(e) for e in order if isinstance(e, (str, int)) and not isinstance(e, bool)] if isinstance(order, list) else []
+        stray = [e for e in order_items if e not in included]
         if stray:
             findings.append(
                 Finding(
                     "VIEW001",
                     SEVERITY_WARNING,
-                    f"layout order names {', '.join(sorted(stray))}, which the view does not include -- a "
+                    f"layout order names {', '.join(sorted(set(stray)))}, which the view does not include -- a "
                     "hint about nothing on the page; include them or drop them from the order",
                     file=rel_file,
                     locator=view.locator,
                     concept=view.id,
                 )
             )
-        shown = [e for e in view.include if e in model.elements]
+        shown = list(dict.fromkeys(e for e in view.include if e in model.elements))
         if len(shown) > VIEW_SIZE_LIMIT:
             by_layer: dict[str, int] = {}
             for element_id in shown:
@@ -1258,6 +1505,9 @@ CHECK_ORDER = (
     "governance",
     "matrix",
     "cycles",
+    "junctions",
+    "specialization",
+    "relationship-attributes",
     "duplicates",
     "motivation",
     "standards",
@@ -1284,6 +1534,9 @@ def _run_checks(
     findings += check_governance_metadata(model, today=today)
     findings += check_relationship_matrix(model)
     findings += check_structural_cycles(model)
+    findings += check_junctions(model)
+    findings += check_specialization_and_self_loops(model)
+    findings += check_relationship_attributes(model)
     findings += check_duplicate_relationships(model)
     findings += check_motivation(model)
     findings += check_standards(model, today=today)
@@ -1328,7 +1581,10 @@ def validate_promotion(
     root: Path, staging_paths: list[Path] | None = None, today: date | None = None
 ) -> Report:
     """The promotion gate: approved plus (selected) staging, judged by *approved*
-    standards -- governance metadata is mandatory, exactly as it will be after the
-    move. This is what must pass before any file leaves staging."""
-    model, documents, _config = dsl.load_merged(root, staging_paths, zone_label="approved")
+    standards -- governance metadata is mandatory, and cross-file id collisions with
+    non-shadowed approved files fail with ID001, matching exactly what the move produces.
+    This is what must pass before any file leaves staging."""
+    model, documents, _config = dsl.load_merged(
+        root, staging_paths, zone_label="approved", strict_files=True
+    )
     return _run_checks(model, documents, root, "approved+staging", today)

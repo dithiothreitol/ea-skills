@@ -238,9 +238,16 @@ def closure(model: dsl.Model, *, max_depth: int = DEFAULT_MAX_DEPTH) -> dict[Edg
 
     frontier = dict(known)
     for _round in range(max(0, max_depth - 1)):
+        if len(known) >= MAX_CLOSURE_EDGES:
+            break
         additions: dict[Edge, Derivation] = {}
+        budget = MAX_CLOSURE_EDGES - len(known)
         for left in sorted(frontier.values(), key=_order):
+            if len(additions) >= budget:
+                break
             for right in sorted(known.values(), key=_order):
+                if len(additions) >= budget:
+                    break
                 for pair in ((left, right), (right, left)):
                     first, second = pair
                     if first.used & second.used:
@@ -260,10 +267,14 @@ def closure(model: dsl.Model, *, max_depth: int = DEFAULT_MAX_DEPTH) -> dict[Edg
                         current = additions.get(edge)
                         if current is None or candidate.depth < current.depth:
                             additions[edge] = candidate
-        if not additions or len(known) >= MAX_CLOSURE_EDGES:
+                            if len(additions) >= budget:
+                                break
+        if not additions:
             break
         known.update(additions)
         frontier = additions
+        if len(known) >= MAX_CLOSURE_EDGES:
+            break
     return known
 
 

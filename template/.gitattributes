@@ -5,6 +5,8 @@
 # original it came from, and quotes are verified against the bytes: git must not rewrite a
 # line ending in either, or the digest stops matching on the next clone.
 facts/sources/** -text
+reference/**/model.yaml -text
+reference/**/NOTICE.md -text
 *.pdf -text
 *.docx -text
 *.pptx -text

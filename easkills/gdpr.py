@@ -198,7 +198,7 @@ WANTED = (
     (PURPOSE, lambda e: e.purpose, None),
     (BASIS, lambda e: e.basis, None),
     (SUBJECTS, lambda e: e.subjects, None),
-    (CATEGORIES, lambda e: e.categories or e.personal, None),
+    (CATEGORIES, lambda e: e.categories or (e.personal if e.personal and e.personal != "none" else ""), None),
     (RECIPIENTS, lambda e: e.recipients, None),
     (TRANSFER, lambda e: e.transfer, None),
     (RETENTION, lambda e: e.retention, None),
@@ -300,6 +300,14 @@ def markdown(register: Register, lang: str = "en") -> str:
         t("gdpr.h.activities"),
         "",
     ]
+    def _label(prefix: str, value: str) -> str:
+        if not value:
+            return ""
+        try:
+            return t(f"{prefix}.{value}")
+        except KeyError:
+            return value
+
     lines += _table(
         t,
         tuple(t(f"gdpr.col.{key}") for key in (
@@ -310,9 +318,9 @@ def markdown(register: Register, lang: str = "en") -> str:
                 e.id,
                 e.name,
                 e.purpose or missing,
-                t(f"gdpr.basis.{e.basis}") if e.basis else missing,
+                _label("gdpr.basis", e.basis) or missing,
                 e.subjects or missing,
-                ", ".join(v for v in (t(f"gdpr.personal.{e.personal}") if e.personal else "", e.categories) if v)
+                ", ".join(v for v in (_label("gdpr.personal", e.personal), e.categories) if v)
                 or missing,
                 e.recipients or missing,
                 e.transfer or missing,
@@ -333,7 +341,7 @@ def markdown(register: Register, lang: str = "en") -> str:
         lines += _table(
             t,
             (t("gdpr.col.element"), t("gdpr.col.name"), t("gdpr.col.basis")),
-            [(e.id, e.name, t(f"gdpr.basis.{e.basis}") if e.basis else missing) for e in special],
+            [(e.id, e.name, _label("gdpr.basis", e.basis) or missing) for e in special],
         )
     lines += ["", t("gdpr.h.waivers"), ""]
     lines += _table(

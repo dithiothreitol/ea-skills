@@ -1,9 +1,18 @@
-# NOTICE — KNF Rekomendacja D (2013)
+# NOTICE — KNF Rekomendacja D (2013) [REPEALED 2025-01-17]
+
+> **Regulatory status: REPEALED (uchylona).** KNF formally repealed *Rekomendacja D*
+> (Uchwała Nr 7/2013) via **Uchwała Nr 6/2025 Komisji Nadzoru Finansowego z dnia 10
+> stycznia 2025 r.** (Dz. Urz. KNF z 2025 r. poz. 1), effective **17 January 2025**,
+> when EU Regulation 2022/2554 (**DORA**) became directly applicable. This pack is kept
+> for historical traceability and transition mapping only — **do not use it as a current
+> Polish supervisory obligation for banks**; use DORA (`easkills dora-register`) and the
+> current DORA RTS / UKNF guidance instead.
 
 **Source.** *Rekomendacja D dotycząca zarządzania obszarami technologii informacyjnej i
 bezpieczeństwa środowiska teleinformatycznego w bankach*, Komisja Nadzoru Finansowego,
 załącznik do uchwały Nr 7/2013 KNF z dnia 8 stycznia 2013 r. (Dz. Urz. KNF z 2013 r.
-poz. 5), issued under art. 137 pkt 5 of the Polish Banking Law.
+poz. 5), issued under art. 137 pkt 5 of the Polish Banking Law (repealed effective
+2025-01-17 by Uchwała Nr 6/2025 KNF).
 <https://www.knf.gov.pl/knf/pl/komponenty/img/Rekomendacja_D_8_01_13_uchwala_7_33016.pdf>
 
 **Licence / status.** An official document of a Polish public authority, published in
@@ -43,13 +52,12 @@ of what the source requires, and do not let one of their gaps alone drive a deci
 gap list produced against this pack is still useful, and the check above should make the
 remaining reading short.
 
-**What this pack is for.** It is a yardstick for `python -m easkills align`: a checklist
-of the IT-governance and ICT-security areas KNF's supervisory expectations name, so an
-unexamined area shows up as a named gap (`ALN004`) instead of as silence. It applies to
-banks (and, appropriately, to branches of credit institutions); coverage of a
-recommendation by a model element is **not** a statement of compliance with it — that is
-a judgement humans make with evidence this tooling does not hold, under the
-proportionality principle the document itself states.
+**What this pack is for.** It is a historical yardstick for `python -m easkills align`:
+a checklist of the IT-governance and ICT-security areas KNF's former supervisory
+expectations named before DORA took effect on 17 January 2025, useful when migrating
+legacy bank mappings onto DORA (`easkills dora-register`) or NIST control packs.
+Coverage of a recommendation by a model element is **not** a statement of compliance with
+it — that is a judgement humans make with evidence this tooling does not hold.
 
 **Integrity.** `model.yaml` and this file are pinned in `SHA256SUMS`. `align` refuses to
 read the pack if either byte-changes (`ALN001`); re-pin with

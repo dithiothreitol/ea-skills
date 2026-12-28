@@ -1,12 +1,18 @@
 ---
 name: ea-docs
-description: Generate and review the architecture description (ISO 42010 structure) and audience outputs from the approved model. Use when asked for architecture documentation, an architecture description, a portfolio report, TIME quadrants, or a stakeholder-facing summary of the model. Reads only the approved zone.
+description: Generate and review the architecture description (ISO 42010 structure), requirement traceability matrix (RTM), entity glossary, conformance and correspondences tables, and audience outputs from the approved model. Use when asked for architecture documentation, an architecture description, an RTM, a glossary, a portfolio report, TIME quadrants, or a stakeholder-facing summary of the model. Reads only the approved zone.
 allowed-tools:
+  - Bash(easkills conformance *)
+  - Bash(easkills correspondences *)
   - Bash(easkills docs *)
   - Bash(easkills glossary *)
+  - Bash(easkills portal *)
   - Bash(easkills rtm *)
+  - Bash(python -m easkills conformance *)
+  - Bash(python -m easkills correspondences *)
   - Bash(python -m easkills docs *)
   - Bash(python -m easkills glossary *)
+  - Bash(python -m easkills portal *)
   - Bash(python -m easkills rtm *)
 ---
 
@@ -15,6 +21,7 @@ allowed-tools:
 ```bash
 easkills docs --root <repo>
 easkills docs --root <repo> --lang pl   # also docs/architecture-description.pl.md
+easkills portal --root <repo>           # offline interactive HTML portal in build/portal/
 ```
 
 One command produces `docs/architecture-description.md` plus one SVG per view in
@@ -79,6 +86,10 @@ what it binds, what realizes it, its evidence and the decisions about it) and
 each term and the elements that answer to it). Hand them over as generated; a row that
 looks wrong is a record to fix, and the flags on a traceability row (`unbound`,
 `unrealized`, `assumed`) are the review agenda.
+
+Before handing over an architecture description, run `easkills conformance --root <repo>`
+and `easkills correspondences --root <repo>` to verify the ISO 42010 Clause 6 checklist
+and §6.9 cross-artifact correspondence rules explicitly.
 
 ## Reporting back
 

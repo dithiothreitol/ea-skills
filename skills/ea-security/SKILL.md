@@ -78,7 +78,12 @@ is: the public elements, the restricted data, the boundaries between zones.
 
 "Governed" has one meaning everywhere: a `Requirement`, `Constraint` or `Principle` binds
 the element through `appliesTo`, or the element claims a standard. An `Assessment` does
-not govern -- it is the question, not the answer.
+not govern -- it is the question, not the answer. Watch out for false negatives: an
+unrelated business or operational obligation still counts as governing unless its
+`properties.category` names a non-security domain (such as `business`, `finance`,
+`retention`, `operational`, `data`, `integration`, `ui`, `observability` or `platform`),
+which `SEC001`/`SEC002` and `exposure` deliberately exclude when checking security
+coverage.
 
 ## The rules
 

@@ -153,8 +153,9 @@ The judgement half, which no report can run:
    Orders" is a process that got typed as a capability, and it will pull the whole map
    towards an org chart within two revisions.
 
-Done means: every capability evidenced, every unsupported one either attached or recorded,
-and the three questions answered. Not "the map reached six".
+Done means: every capability evidenced, every unsupported one either attached or recorded
+(and colour-coded by `assessment` via an `ea-views` heatmap when stakeholders want a
+visual heat map), and the three questions answered. Not "the map reached six".
 
 ## Finish
 

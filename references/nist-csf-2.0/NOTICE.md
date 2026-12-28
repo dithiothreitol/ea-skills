@@ -43,6 +43,7 @@ are judgements humans make with evidence this tooling does not hold.
 
 **Integrity.** `model.yaml` and this file are pinned in `SHA256SUMS`. `align` refuses to
 read the pack if either byte-changes (`ALN001`); re-pin with
-`python -m easkills pin-reference --reference nist-csf-2.0` only for a deliberate,
-reviewed update — for instance a later CSF edition, in which case update the citation
-above in the same commit.
+`python -m easkills pin-reference --dir references/nist-csf-2.0` (or
+`--reference nist-csf-2.0` once copied into an adopter's `reference/` directory) only for a
+deliberate, reviewed update — for instance a later CSF edition, in which case update the
+citation above in the same commit.
